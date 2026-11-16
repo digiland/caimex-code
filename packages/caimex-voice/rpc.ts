@@ -28,8 +28,28 @@ export const CaimexVoice = define({
     },
     /** Speech to text. `audio` is a base64 WAV (or any format the gateway's model accepts). */
     transcribe: {
-      input: z.object({ audio: z.string(), mime: z.string().optional(), language: z.string().optional() }),
-      output: z.object({ text: z.string() }),
+      input: z.object({
+        audio: z.string(),
+        mime: z.string().optional(),
+        language: z.string().optional(),
+        /** A gateway speech model id; the best enabled one when left out. */
+        model: z.string().optional(),
+        /** Names and terms to spell right (the speaker's vocabulary). */
+        prompt: z.string().optional(),
+        /** "verbatim", "clean" (no fillers, self-corrections applied), or instructions of one's own. */
+        style: z.string().optional(),
+      }),
+      /** `model`: which one did it, for the history. */
+      output: z.object({ text: z.string(), model: z.string().optional() }),
+      errors: { gateway: z.object({ status: z.number(), message: z.string() }) },
+    },
+    /** The speech models this sign-in may use, best first. */
+    models: {
+      input: z.object({}),
+      output: z.object({
+        stt: z.array(z.object({ id: z.string(), description: z.string().optional() })),
+        tts: z.array(z.object({ id: z.string(), description: z.string().optional() })),
+      }),
       errors: { gateway: z.object({ status: z.number(), message: z.string() }) },
     },
     /** One conversational turn: the user's words in, the voice agent's spoken reply out. */

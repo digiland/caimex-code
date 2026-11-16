@@ -20,6 +20,7 @@ import { ensurePlugins } from "./plugins"
 import { previewScheme, registerStudio, servePreview } from "./studio"
 import { activeTheme, registerThemes } from "./themes"
 import { registerSecrets } from "./secrets"
+import { registerDictation } from "./dictation"
 
 // Set before ready so userData, the single-instance lock and the Dock label are this
 // app's own. Dev runs get a separate name so they never contend with an installed build.
@@ -50,6 +51,15 @@ function serveRenderer() {
 // Dev builds expose DevTools on localhost so the window can be inspected and
 // screenshotted from scripts. Never in a packaged app. (9333 is Caimex Code's.)
 if (!app.isPackaged) app.commandLine.appendSwitch("remote-debugging-port", process.env.CAIMEX_DEBUG_PORT ?? "9344")
+
+// Dev only: a recording in place of the microphone, so dictation can be tested end to end.
+if (!app.isPackaged && process.env.CAIMEX_FAKE_MIC) {
+  app.commandLine.appendSwitch("use-fake-device-for-media-stream")
+  app.commandLine.appendSwitch("use-fake-ui-for-media-stream")
+  app.commandLine.appendSwitch("use-file-for-fake-audio-capture", process.env.CAIMEX_FAKE_MIC)
+  // The audio service's sandbox can't read the file otherwise. Test runs only.
+  app.commandLine.appendSwitch("disable-features", "AudioServiceSandbox")
+}
 
 let window: BrowserWindow | undefined
 
@@ -127,6 +137,14 @@ registerPlaces()
 registerStudio()
 registerAgents()
 registerSecrets()
+registerDictation({
+  mainWindow: () => window,
+  // The overlay is the same page, told by its hash to be the overlay.
+  loadHud: (hud) =>
+    void (process.env.ELECTRON_RENDERER_URL
+      ? hud.loadURL(`${process.env.ELECTRON_RENDERER_URL}#hud`)
+      : hud.loadURL(`${RENDERER.scheme}://${RENDERER.host}/index.html#hud`)),
+})
 registerThemes({
   window: () => window,
   onAppearance: (appearance) => {

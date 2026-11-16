@@ -1,6 +1,14 @@
 import { Plugin } from "@opencode/plugin"
 import { CaimexVoice, VOICES } from "../rpc.ts"
-import { credential, GatewayError, speak, transcribe } from "./gateway.ts"
+import {
+  credential,
+  GatewayError,
+  listModels,
+  speak,
+  transcribe,
+  transcribeWithChat,
+  type GatewayModel,
+} from "./gateway.ts"
 import { clip, lastReply, speakable, voicePrompt } from "./prompt.ts"
 
 // Turn-by-turn voice for Caimex Desktop. The design follows opencode-gpt-live (MIT): a
@@ -29,6 +37,50 @@ type Watch = {
   pending: number
   mainText: string
 }
+
+// Which speech models to reach for first, of those the gateway has enabled. The gateway
+// decides what exists (Voxtral today); these only order what it offers.
+const STT_PREFERENCE = [/voxtral-mini-transcribe/, /voxtral-mini/, /transcribe/, /whisper/, /voxtral/]
+// Chat models that hear audio, for when no transcription model answers: fast and cheap first.
+// Measured on the gateway (Nov 2026) with a recording full of fillers and a self-correction:
+// gemini-3.6-flash got every word, name and correction right in ~2.7 s; 3.5 Flash-Lite was
+// as quick but kept "Tuesday, no, I mean Thursday" most times; 3.8 Flash took 5-10 s; Qwen
+// Omni repeated its instructions instead. These go first; the patterns order the rest.
+const HEARING_FIRST = ["gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.5-flash-lite"]
+const HEARING_PREFERENCE = [/^gemini-[\d.]+-flash-lite$/, /^gemini-[\d.]+-flash-lite-preview$/, /^gemini-[\d.]+-flash$/]
+const versionOf = (id: string) => Number(/gemini-([\d.]+)/.exec(id)?.[1] ?? 0)
+const CHAT_PREFIX = "chat:"
+
+// Half a second of quiet, 16 kHz mono WAV: enough to ask a model whether it's there.
+const SILENCE = (() => {
+  const samples = 8000
+  const bytes = new Uint8Array(44 + samples * 2)
+  const view = new DataView(bytes.buffer)
+  const text = (offset: number, value: string) => [...value].forEach((char, i) => view.setUint8(offset + i, char.charCodeAt(0)))
+  text(0, "RIFF")
+  view.setUint32(4, 36 + samples * 2, true)
+  text(8, "WAVEfmt ")
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true)
+  view.setUint16(22, 1, true)
+  view.setUint32(24, 16000, true)
+  view.setUint32(28, 32000, true)
+  view.setUint16(32, 2, true)
+  view.setUint16(34, 16, true)
+  text(36, "data")
+  view.setUint32(40, samples * 2, true)
+  return bytes
+})()
+const TTS_PREFERENCE = [/gpt-4o-mini-tts/, /tts-1/, /voxtral-mini-tts/, /flash-tts/, /tts/]
+const rank = (models: GatewayModel[], order: RegExp[]) =>
+  [...models].sort((a, b) => {
+    const score = (model: GatewayModel) => {
+      const index = order.findIndex((pattern) => pattern.test(model.id))
+      // A dated or "-latest" alias of the same model ranks after the plain name.
+      return (index === -1 ? order.length : index) * 10 + (/\d{4}|latest/.test(model.id) ? 1 : 0)
+    }
+    return score(a) - score(b)
+  })
 
 function parseModel(value: string | undefined) {
   if (!value) return undefined
@@ -247,6 +299,96 @@ export default Plugin.define({
       return speakable(lastReply(messages), 1_200)
     }
 
+    // What the gateway offers this sign-in, kept for ten minutes (an admin can change it).
+    let offered:
+      | { at: number; key: string; stt: GatewayModel[]; hearing: GatewayModel[]; tts: GatewayModel[] }
+      | undefined
+    const speechModels = async (key: string) => {
+      if (offered && offered.key === key && Date.now() - offered.at < 10 * 60_000) return offered
+      const [stt, tts, chat] = await Promise.all([
+        listModels(key, "stt"),
+        listModels(key, "tts"),
+        listModels(key, "chat").catch(() => [] as GatewayModel[]),
+      ])
+      const hearing = chat.filter(
+        (model) =>
+          model.input_modalities?.includes("audio") && HEARING_PREFERENCE.some((pattern) => pattern.test(model.id)),
+      )
+      offered = {
+        at: Date.now(),
+        key,
+        stt: rank(stt, STT_PREFERENCE),
+        hearing: [...hearing].sort((a, b) => {
+          const first = (model: GatewayModel) => {
+            const index = HEARING_FIRST.indexOf(model.id)
+            return index === -1 ? HEARING_FIRST.length : index
+          }
+          const tier = (model: GatewayModel) => HEARING_PREFERENCE.findIndex((pattern) => pattern.test(model.id))
+          return first(a) - first(b) || tier(a) - tier(b) || versionOf(b.id) - versionOf(a.id)
+        }),
+        tts: rank(tts, TTS_PREFERENCE),
+      }
+      // Find out now, quietly, whether the gateway's own transcription model answers, so
+      // the first words someone says don't wait on one that doesn't.
+      const probe = offered.stt[0]?.id
+      if (probe && !working)
+        void transcribe(key, { audio: SILENCE, mime: "audio/wav", model: probe }).then(
+          () => (working ??= { model: probe, at: Date.now() }),
+          (cause) => {
+            if (!(cause instanceof GatewayError) || cause.status !== 401) failing.set(probe, Date.now())
+          },
+        )
+      return offered
+    }
+    // The model that last transcribed, so automatic choice doesn't retry a broken one
+    // on every phrase. Forgotten after ten minutes in case it was a passing outage.
+    let working: { model: string; at: number } | undefined
+    const failing = new Map<string, number>()
+
+    async function transcribeOnce(
+      key: string,
+      model: string,
+      input: { audio: Uint8Array; mime: string; language?: string; prompt?: string; style?: string },
+    ) {
+      if (model.startsWith(CHAT_PREFIX)) {
+        const format = input.mime.includes("mpeg") || input.mime.includes("mp3") ? "mp3" : "wav"
+        return transcribeWithChat(key, { ...input, format, model: model.slice(CHAT_PREFIX.length) })
+      }
+      return transcribe(key, { ...input, model })
+    }
+
+    async function transcribeAuto(
+      key: string,
+      input: { audio: Uint8Array; mime: string; language?: string; prompt?: string; style?: string },
+    ) {
+      const { stt, hearing } = await speechModels(key)
+      const fresh = (at: number | undefined) => at !== undefined && Date.now() - at < 10 * 60_000
+      // The one that worked last, then one transcription model and one that hears, then the rest.
+      const candidates = [
+        ...(working && fresh(working.at) ? [working.model] : []),
+        ...stt.slice(0, 1).map((model) => model.id),
+        ...hearing.slice(0, 1).map((model) => CHAT_PREFIX + model.id),
+        ...stt.slice(1).map((model) => model.id),
+        ...hearing.slice(1).map((model) => CHAT_PREFIX + model.id),
+      ].filter((model, index, all) => all.indexOf(model) === index && !fresh(failing.get(model)))
+      if (!candidates.length) throw new GatewayError(403, "No model that can transcribe is enabled for Caimex Code.")
+      let last: unknown
+      for (const model of candidates.slice(0, 4)) {
+        try {
+          const text = await transcribeOnce(key, model, input)
+          working = { model, at: Date.now() }
+          return { text, model }
+        } catch (cause) {
+          last = cause
+          // Only a broken model is skipped; a refused sign-in or a bad request isn't the model's fault.
+          const status = cause instanceof GatewayError ? cause.status : 0
+          if (status === 401) throw cause
+          failing.set(model, Date.now())
+        }
+      }
+      throw last
+    }
+
     const registration = await ctx.rpc.register(CaimexVoice, {
       start: async (input, { error }) => {
         const key = await credential(ctx)
@@ -268,17 +410,44 @@ export default Plugin.define({
         if (watch) byVoice.delete(watch.voiceSessionID)
         return { stopped: watches.delete(input.sessionID) }
       },
+      models: async (_input, { error }) => {
+        const key = await credential(ctx)
+        if (!key) return error("gateway", "Sign in to Caimex first.", { status: 401, message: "Sign in to Caimex first." })
+        try {
+          const { stt, hearing, tts } = await speechModels(key)
+          const brief = (model: GatewayModel) => ({ id: model.id, ...(model.description ? { description: model.description } : {}) })
+          return {
+            stt: [
+              ...stt.map(brief),
+              ...hearing.map((model) => ({
+                id: CHAT_PREFIX + model.id,
+                description: `${model.id}, a chat model that hears audio`,
+              })),
+            ],
+            tts: tts.map(brief),
+          }
+        } catch (cause) {
+          const status = cause instanceof GatewayError ? cause.status : 0
+          const message = cause instanceof Error ? cause.message : String(cause)
+          return error("gateway", message, { status, message })
+        }
+      },
       transcribe: async (input, { error }) => {
         const key = await credential(ctx)
         if (!key) return error("gateway", "Sign in to Caimex first.", { status: 401, message: "Sign in to Caimex first." })
         try {
-          const text = await transcribe(key, {
+          const audio = {
             audio: Buffer.from(input.audio, "base64"),
             mime: input.mime ?? "audio/wav",
             language: input.language,
-            model: options.transcribeModel ?? "whisper-1",
-          })
-          return { text }
+            prompt: input.prompt,
+            style: input.style,
+          }
+          const chosen = input.model ?? options.transcribeModel
+          const { text, model } = chosen
+            ? { text: await transcribeOnce(key, chosen, audio), model: chosen }
+            : await transcribeAuto(key, audio)
+          return { text, model }
         } catch (cause) {
           const status = cause instanceof GatewayError ? cause.status : 0
           const message = cause instanceof Error ? cause.message : String(cause)
@@ -296,8 +465,16 @@ export default Plugin.define({
         if (!key) return error("gateway", "Sign in to Caimex first.", { status: 401, message: "Sign in to Caimex first." })
         const voice = input.voice ?? (VOICES.includes(options.voice as never) ? options.voice! : "nova")
         try {
-          const audio = await speak(key, { text: clip(input.text, 3_000), voice, model: options.speechModel ?? "tts-1" })
-          return { audio: Buffer.from(audio).toString("base64"), mime: "audio/mpeg" }
+          const model = options.speechModel ?? (await speechModels(key)).tts[0]?.id
+          if (!model)
+            return error("gateway", "No text-to-speech model is enabled for Caimex Code.", {
+              status: 403,
+              message: "No text-to-speech model is enabled for Caimex Code. An admin can enable one in the model settings.",
+            })
+          const audio = await speak(key, { text: clip(input.text, 3_000), voice, model })
+          // Some voices come back as WAV whatever was asked for; say what it really is.
+          const riff = audio[0] === 0x52 && audio[1] === 0x49 && audio[2] === 0x46 && audio[3] === 0x46
+          return { audio: Buffer.from(audio).toString("base64"), mime: riff ? "audio/wav" : "audio/mpeg" }
         } catch (cause) {
           const status = cause instanceof GatewayError ? cause.status : 0
           const message = cause instanceof Error ? cause.message : String(cause)

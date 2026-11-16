@@ -25,6 +25,25 @@ declare global {
         remove(id: string): Promise<void>
         onChange(listener: (state: ThemeState) => void): () => void
       }
+      dictation: {
+        transcribe(audio: string, exact?: boolean): Promise<{ text: string; model?: string }>
+        done(text: string, model?: string): void
+        failed(message: string): void
+        cancel(): void
+        toggle(target?: "composer"): Promise<void>
+        finish(): Promise<void>
+        remember(text: string, raw: string, seconds: number, model?: string): Promise<void>
+        replace(text: string): Promise<string>
+        settings(): Promise<DictationSettings>
+        save(next: Partial<DictationSettings>): Promise<{ ok: boolean; error?: string }>
+        models(): Promise<{ id: string; description?: string }[]>
+        history(): Promise<Dictated[]>
+        forget(id: string): Promise<void>
+        paste(text: string): Promise<"pasted" | "copied">
+        canPaste(): Promise<boolean>
+        askPaste(): Promise<boolean>
+        on(channel: "start" | "finish" | "cancel" | "insert" | "history", listener: (value: unknown) => void): () => void
+      }
       secrets: {
         save(name: string, value: string): Promise<void>
         decline(name: string): Promise<void>
@@ -73,6 +92,9 @@ declare global {
 }
 
 export type Theme = "system" | "light" | "dark"
+
+import type { DictationSettings, Dictated } from "../../main/dictation"
+export type { DictationSettings, Dictated }
 
 // A look beyond Caimex's own (see main/themes.ts): two colours, optional single colours
 // and optional CSS.

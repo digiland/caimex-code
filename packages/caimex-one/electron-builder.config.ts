@@ -60,7 +60,10 @@ const config: Configuration = {
     target: ["dmg", "zip"],
     extendInfo: {
       NSMicrophoneUsageDescription:
-        "Caimex One listens while voice is on, so you can talk to a thread or take a live call.",
+        "Caimex One listens while you dictate or while voice is on, so you can type by speaking, talk to a thread or take a live call.",
+      // Dictation types into the app you were in by pasting there (System Events).
+      NSAppleEventsUsageDescription:
+        "Caimex One pastes what you dictate into the app you're typing in.",
     },
     ...(signed
       ? {

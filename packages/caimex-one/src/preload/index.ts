@@ -24,6 +24,30 @@ contextBridge.exposeInMainWorld("caimex", {
       return () => void ipcRenderer.removeListener("themes:changed", wrapped)
     },
   },
+  dictation: {
+    transcribe: (audio: string, exact?: boolean) => ipcRenderer.invoke("dictation:transcribe", audio, exact),
+    done: (text: string, model?: string) => ipcRenderer.send("dictation:done", text, model),
+    failed: (message: string) => ipcRenderer.send("dictation:failed", message),
+    cancel: () => ipcRenderer.send("dictation:cancel"),
+    toggle: (target?: "composer") => ipcRenderer.invoke("dictation:toggle", target),
+    finish: () => ipcRenderer.invoke("dictation:finish"),
+    remember: (text: string, raw: string, seconds: number, model?: string) =>
+      ipcRenderer.invoke("dictation:remember", text, raw, seconds, model),
+    replace: (text: string) => ipcRenderer.invoke("dictation:replace", text),
+    settings: () => ipcRenderer.invoke("dictation:settings"),
+    save: (next: unknown) => ipcRenderer.invoke("dictation:save", next),
+    models: () => ipcRenderer.invoke("dictation:models"),
+    history: () => ipcRenderer.invoke("dictation:history"),
+    forget: (id: string) => ipcRenderer.invoke("dictation:forget", id),
+    paste: (text: string) => ipcRenderer.invoke("dictation:paste", text),
+    canPaste: () => ipcRenderer.invoke("dictation:canPaste"),
+    askPaste: () => ipcRenderer.invoke("dictation:askPaste"),
+    on: (channel: "start" | "finish" | "cancel" | "insert" | "history", listener: (value: unknown) => void) => {
+      const wrapped = (_event: unknown, value: unknown) => listener(value)
+      ipcRenderer.on(`dictation:${channel}`, wrapped)
+      return () => void ipcRenderer.removeListener(`dictation:${channel}`, wrapped)
+    },
+  },
   secrets: {
     save: (name: string, value: string) => ipcRenderer.invoke("secrets:save", name, value),
     decline: (name: string) => ipcRenderer.invoke("secrets:decline", name),

@@ -139,6 +139,8 @@ function Shell(props: { api: Api; reconnect: () => void }) {
     const onKey = (event: KeyboardEvent) => {
       const command = event.metaKey || event.ctrlKey
       if (event.key === "Escape") {
+        // A dictation into this window (started with the shortcut) stops first.
+        void window.caimex.dictation.cancel()
         if (ws.confirming()) return ws.confirm(undefined)
         if (shortcutsOpen()) return setShortcutsOpen(false)
         if (studio()) return setStudio(undefined)

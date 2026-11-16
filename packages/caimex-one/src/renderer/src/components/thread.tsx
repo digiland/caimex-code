@@ -382,10 +382,10 @@ export function Thread(props: {
                 <button
                   class="chip icon"
                   classList={{ on: voice() }}
-                  title={voice() ? "Close voice" : "Talk, or start a live call (⌘⇧V)"}
+                  title={voice() ? "Close voice" : "Talk it through out loud, or start a live call (⌘⇧V)"}
                   onClick={() => setVoice(!voice())}
                 >
-                  <Icon name="mic" size={15} />
+                  <Icon name="waves" size={15} />
                 </button>
                 <Show when={!props.bare}>
                   <RolePicker

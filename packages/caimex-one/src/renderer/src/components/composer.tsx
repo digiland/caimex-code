@@ -2,6 +2,7 @@ import { createEffect, createSignal, For, on, onCleanup, onMount, Show, type JSX
 import type { Attachment } from "../conversations"
 import { prefs } from "../prefs"
 import { Icon } from "../icons"
+import { chime, Dictation, micDenied } from "../dictation"
 
 export type Suggestion = { label: string; detail?: string; insert: string }
 export type Suggest = (kind: "mention" | "command", query: string) => Promise<Suggestion[]>
@@ -71,6 +72,76 @@ export function Composer(props: {
   let recalling = -1
   let before = ""
   const [note, setNote] = createSignal<string>()
+
+  // Dictation from the mic: hold it and talk, or tap it to start and tap again to stop.
+  // The words go in where the cursor was.
+  const [dictating, setDictating] = createSignal<"off" | "listening" | "finishing">("off")
+  const [heard, setHeard] = createSignal("")
+  const [micLevel, setMicLevel] = createSignal(0)
+  let dictation: Dictation | undefined
+  let pressedAt = 0
+  let caret: [number, number] = [0, 0]
+  async function startDictating() {
+    caret = [area.selectionStart ?? text().length, area.selectionEnd ?? text().length]
+    setHeard("")
+    const next = new Dictation({ onText: (words) => setHeard(words), onLevel: setMicLevel })
+    dictation = next
+    setDictating("listening")
+    try {
+      await next.start()
+      chime(true)
+    } catch (error) {
+      dictation = undefined
+      setDictating("off")
+      const denied = error instanceof DOMException && error.name === "NotAllowedError"
+      say(denied ? micDenied : error instanceof Error ? error.message : String(error))
+    }
+  }
+  async function stopDictating() {
+    const current = dictation
+    if (!current || dictating() !== "listening") return
+    setDictating("finishing")
+    chime(false)
+    try {
+      const result = await current.finish()
+      const words = (await window.caimex.dictation.replace(result.text)).trim()
+      if (words) {
+        const value = text()
+        const before = value.slice(0, caret[0])
+        const after = value.slice(caret[1])
+        const lead = before && !/\s$/.test(before) ? " " : ""
+        const trail = after && !/^\s/.test(after) ? " " : ""
+        put(before + lead + words + trail + after)
+        const at = (before + lead + words).length
+        queueMicrotask(() => {
+          area.focus()
+          area.setSelectionRange(at, at)
+        })
+        void window.caimex.dictation.remember(words, result.text, Math.round(result.seconds), result.model)
+      } else say("Didn't catch anything. Try again a little closer to the mic.")
+    } catch (error) {
+      say(error instanceof Error ? error.message : String(error))
+    } finally {
+      dictation = undefined
+      setDictating("off")
+      setHeard("")
+    }
+  }
+  onCleanup(() => dictation?.cancel())
+  // A dictation started with the global shortcut while this window was in front comes
+  // here rather than being pasted (main/dictation.ts).
+  onMount(() => {
+    if (props.grab === false) return
+    const off = window.caimex.dictation.on("insert", (value) => {
+      if (typeof value !== "string" || !value) return
+      caret = [area.selectionStart ?? text().length, area.selectionEnd ?? text().length]
+      const current = text()
+      const before = current.slice(0, caret[0])
+      put(before + (before && !/\s$/.test(before) ? " " : "") + value + current.slice(caret[1]))
+      area.focus()
+    })
+    onCleanup(off)
+  })
   let noteTimer: ReturnType<typeof setTimeout> | undefined
   const say = (text: string) => {
     setNote(text)
@@ -306,6 +377,14 @@ export function Composer(props: {
           </For>
         </div>
       </Show>
+      <Show when={dictating() !== "off"}>
+        <div class="dictating-line" aria-live="polite">
+          <span class="dictating-orb" style={{ transform: `scale(${1 + micLevel() * 0.8})` }} />
+          <span classList={{ quiet: !heard() }}>
+            {heard() || (dictating() === "finishing" ? "Writing it down…" : "Listening…")}
+          </span>
+        </div>
+      </Show>
       <textarea
         ref={area}
         rows={1}
@@ -328,6 +407,38 @@ export function Composer(props: {
       <div class="composer-bar">
         <button class="chip icon" title="Attach an image" onClick={() => picker.click()}>
           <Icon name="attach" size={15} />
+        </button>
+        <button
+          class="chip icon dictate"
+          classList={{ on: dictating() !== "off" }}
+          title={
+            dictating() === "listening"
+              ? "Listening. Release, or tap again, to finish (Esc to cancel)"
+              : "Dictate: hold and talk, or tap to start and stop. Anywhere on your Mac: ⌥Space"
+          }
+          aria-pressed={dictating() !== "off"}
+          style={{ "--level": String(micLevel()) }}
+          onPointerDown={(event) => {
+            event.preventDefault()
+            if (dictating() === "off") {
+              pressedAt = Date.now()
+              void startDictating()
+            } else if (dictating() === "listening") void stopDictating()
+          }}
+          onPointerUp={() => {
+            // Held rather than tapped: letting go is finishing.
+            if (dictating() === "listening" && Date.now() - pressedAt > 450) void stopDictating()
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && dictation) {
+              dictation.cancel()
+              dictation = undefined
+              setDictating("off")
+              setHeard("")
+            }
+          }}
+        >
+          <Icon name="mic" size={15} />
         </button>
         <input
           ref={picker}

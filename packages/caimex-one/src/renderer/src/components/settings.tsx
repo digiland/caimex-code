@@ -2,6 +2,7 @@ import { createEffect, createMemo, createResource, createSignal, For, Match, Sho
 import { ACCESS } from "../access"
 import type { CustomTheme, Theme } from "../api"
 import { Icon } from "../icons"
+import { DictationSettingsPage } from "./dictation-settings"
 import { applyTheme, appearanceOf, PRESETS, themes } from "../themes"
 import { tidyPath } from "../format"
 import { prefs, setPref, type Prefs } from "../prefs"
@@ -12,10 +13,11 @@ import type { Workspace } from "../workspace"
 // anything that belongs to the assistant itself (agents, memory, connections) is in the
 // Library, and this page points there rather than repeating it.
 
-type Section = "general" | "appearance" | "voice" | "account" | "about"
+type Section = "general" | "appearance" | "dictation" | "voice" | "account" | "about"
 const SECTIONS: [Section, string][] = [
   ["general", "General"],
   ["appearance", "Appearance"],
+  ["dictation", "Dictation"],
   ["voice", "Voice"],
   ["account", "Account"],
   ["about", "About"],
@@ -78,6 +80,9 @@ export function Settings(props: {
             </Match>
             <Match when={section() === "appearance"}>
               <Appearance />
+            </Match>
+            <Match when={section() === "dictation"}>
+              <DictationSettingsPage />
             </Match>
             <Match when={section() === "voice"}>
               <Voice onConnections={() => props.onLibrary("connections")} ws={props.ws} />
