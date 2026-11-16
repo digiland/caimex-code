@@ -27,8 +27,7 @@ export const DEFAULT_ROLE = "build"
 export function roleLabel(id: string | undefined) {
   if (!id) return ROLES[DEFAULT_ROLE].label
   if (ROLES[id]) return ROLES[id].label
-  const look = lookOf(id)
-  return `${look.emoji ? `${look.emoji} ` : ""}${look.name ?? nameFromID(id)}`
+  return lookOf(id).name ?? nameFromID(id)
 }
 
 export const isBuiltInRole = (id: string) => id in ROLES

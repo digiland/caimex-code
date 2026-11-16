@@ -17,6 +17,7 @@ import { compact, duration, tidyPath } from "../format"
 import { continuationRound, goalObjective, isGoalPrompt, withoutMarkers } from "../goals"
 import { Icon } from "../icons"
 import { Markdown } from "./markdown"
+import { isVisual, Visual } from "./visual"
 import { prefs } from "../prefs"
 
 // The daemon stores one assistant message per model step, so a single answer can span
@@ -26,6 +27,8 @@ import { prefs } from "../prefs"
 type Segment =
   | { key: string; kind: "text"; part: TextPart }
   | { key: string; kind: "work"; parts: (ToolPart | ReasoningPart)[] }
+  // A page the agent showed with show_visual: part of what it said, not of its work.
+  | { key: string; kind: "visual"; part: ToolPart }
 type Block =
   | { key: string; kind: "user"; message: UserMessage }
   // `turnID` is the question this reply answers: what the service calls a turn.
@@ -74,6 +77,7 @@ function blocksOf(messages: Message[]) {
     message.content.forEach((part: Part, index) => {
       const key = `${message.id}:${index}`
       if (part.type === "text") return void reply!.segments.push({ key, kind: "text", part })
+      if (isVisual(part)) return void reply!.segments.push({ key, kind: "visual", part: part as ToolPart })
       const last = reply!.segments.at(-1)
       if (last?.kind === "work") last.parts.push(part)
       else reply!.segments.push({ key, kind: "work", parts: [part] })
@@ -118,7 +122,7 @@ export function Transcript(props: {
 
   return (
     <PreviewContext.Provider value={props.onPreview}>
-      <div class="transcript">
+      <div class="transcript" data-ui="transcript">
         <For each={keys()}>
           {(key) => {
             const block = () => byKey().get(key)
@@ -201,7 +205,7 @@ function UserSaid(props: {
           <For each={images()}>{(uri) => <img src={uri} alt="" />}</For>
         </div>
       </Show>
-      <div class="bubble" classList={{ "is-goal": props.goal }}>
+      <div class="bubble" data-ui="user-message" classList={{ "is-goal": props.goal }}>
         <Show when={props.goal}>
           <span class="bubble-tag">
             <Icon name="flag" size={12} />
@@ -280,9 +284,10 @@ function Reply(props: {
       .map((segment) => withoutMarkers(segment.part.text))
       .join("\n\n")
   const [copied, setCopied] = createSignal(false)
+  const preview = useContext(PreviewContext)
 
   return (
-    <div class="reply">
+    <div class="reply" data-ui="reply">
       <For each={keys()}>
         {(key) => {
           const segment = () => byKey().get(key)
@@ -292,6 +297,13 @@ function Reply(props: {
                 <Show when={withoutMarkers((segment() as Extract<Segment, { kind: "text" }>).part.text).trim()}>
                   <Markdown text={withoutMarkers((segment() as Extract<Segment, { kind: "text" }>).part.text)} />
                 </Show>
+              </Match>
+              <Match when={segment()?.kind === "visual"}>
+                <Visual
+                  part={(segment() as Extract<Segment, { kind: "visual" }>).part}
+                  base={props.base}
+                  onPreview={preview}
+                />
               </Match>
               <Match when={segment()?.kind === "work"}>
                 <WorkRun
@@ -414,7 +426,7 @@ function WorkRun(props: { parts: (ToolPart | ReasoningPart)[]; live: boolean; ho
   const [open, setOpen] = createSignal<boolean>()
   const tools = () => props.parts.filter((part): part is ToolPart => part.type === "tool")
   // A few steps read fine as they are; a long stretch folds to one line once it's done.
-  const expanded = () => open() ?? (props.live || tools().length <= 3)
+  const expanded = () => open() ?? (props.live || tools().length <= 3 || prefs.steps !== "all")
   const counts = () => {
     const tally = new Map<Tier, number>()
     for (const tool of tools()) tally.set(tierOf(tool.name), (tally.get(tierOf(tool.name)) ?? 0) + 1)
@@ -428,15 +440,22 @@ function WorkRun(props: { parts: (ToolPart | ReasoningPart)[]; live: boolean; ho
     return times.length > 1 ? Math.max(...times) - Math.min(...times) : 0
   }
   const failed = () => tools().filter((tool) => tool.state.status === "error").length
-  const foldable = () => tools().length > 3
+  const foldable = () => tools().length > 3 && prefs.steps === "all"
+  // Settings → "Steps it shows".
+  const hidden = () => prefs.steps === "answer" || (prefs.steps === "problems" && !props.live && failed() === 0)
+  const shown = () =>
+    prefs.steps === "problems" && !props.live
+      ? props.parts.filter((part) => part.type === "tool" && part.state.status === "error")
+      : props.parts
 
   return (
     <Show
       when={
-        tools().length > 0 || props.live || props.parts.some((part) => part.type === "reasoning" && part.text?.trim())
+        !hidden() &&
+        (tools().length > 0 || props.live || props.parts.some((part) => part.type === "reasoning" && part.text?.trim()))
       }
     >
-      <div class="work">
+      <div class="work" data-ui="work">
         <Show when={foldable() && !props.live}>
           <button class="work-summary" onClick={() => setOpen(!expanded())}>
             <Icon name={expanded() ? "chevron" : "right"} size={12} />
@@ -459,7 +478,7 @@ function WorkRun(props: { parts: (ToolPart | ReasoningPart)[]; live: boolean; ho
         </Show>
         <Show when={expanded()}>
           <div class="work-lines">
-            <For each={props.parts}>
+            <For each={shown()}>
               {(part) => (
                 <Show when={part.type === "tool"} fallback={<Thought part={part as ReasoningPart} />}>
                   <ToolLine part={part as ToolPart} home={props.home} base={props.base} />
@@ -543,7 +562,7 @@ function ToolLine(props: { part: ToolPart; home?: string; base?: string }) {
   const isDiff = () => typeof props.part.state.input?.oldString === "string"
 
   return (
-    <div class="line-wrap">
+    <div class="line-wrap" data-ui="tool-line">
       <button class="line" classList={{ failed: status() === "error" }} onClick={() => setOpen(!open())}>
         <span
           class={`dot ${tierOf(props.part.name)}`}

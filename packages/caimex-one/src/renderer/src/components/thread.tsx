@@ -4,6 +4,7 @@ import { folderName, tidyPath } from "../format"
 import { Icon } from "../icons"
 import type { Workspace } from "../workspace"
 import { Composer } from "./composer"
+import { FindBar } from "./find"
 import { Menu } from "./menu"
 import { GoalBar } from "./goal-bar"
 import { AccessPicker, ModelPicker, RolePicker } from "./pickers"
@@ -35,13 +36,28 @@ export function Thread(props: {
   const home = () => ws.places()?.home
   const [renaming, setRenaming] = createSignal(false)
   const [voice, setVoice] = createSignal(false)
+  const [finding, setFinding] = createSignal(false)
   // Voice belongs to the thread it was opened in.
-  createEffect(on(id, () => setVoice(false), { defer: true }))
+  createEffect(
+    on(
+      id,
+      () => {
+        setVoice(false)
+        setFinding(false)
+      },
+      { defer: true },
+    ),
+  )
   onMount(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "v") {
         event.preventDefault()
         setVoice(!voice())
+      }
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === "f") {
+        event.preventDefault()
+        if (finding()) document.querySelector<HTMLInputElement>(".find-bar input")?.select()
+        else setFinding(true)
       }
     }
     window.addEventListener("keydown", onKey)
@@ -75,7 +91,7 @@ export function Thread(props: {
 
   return (
     <div class="thread">
-      <header class="thread-head drag" classList={{ hidden: props.bare }}>
+      <header class="thread-head drag" data-ui="thread-header" classList={{ hidden: props.bare }}>
         <Show when={!props.sidebarOpen}>
           <button class="ghost nodrag" title="Show threads (⌘B)" onClick={props.onToggleSidebar}>
             <Icon name="sidebar" />
@@ -164,6 +180,13 @@ export function Thread(props: {
         </div>
       </header>
 
+      <Show when={finding()}>
+        <FindBar
+          root={() => scroller?.querySelector<HTMLElement>("[data-ui=transcript]") ?? undefined}
+          onJump={() => (pinned = false)}
+          onClose={() => setFinding(false)}
+        />
+      </Show>
       <div
         class="scroller"
         ref={scroller}

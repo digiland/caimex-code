@@ -18,6 +18,7 @@ import { registerPlaces } from "./places"
 import { registerAgents } from "./agents"
 import { ensurePlugins } from "./plugins"
 import { previewScheme, registerStudio, servePreview } from "./studio"
+import { activeTheme, registerThemes } from "./themes"
 
 // Set before ready so userData, the single-instance lock and the Dock label are this
 // app's own. Dev runs get a separate name so they never contend with an installed build.
@@ -56,7 +57,7 @@ let window: BrowserWindow | undefined
 // Setting the app's theme source is all it takes: the page's own light/dark styles
 // follow it, as do the title bar and native menus.
 type Theme = "system" | "light" | "dark"
-const GROUND = { light: "#fbfaf8", dark: "#1b1a18" }
+const GROUND = { light: "#f5f8fe", dark: "#0b0d12" }
 const themeFile = () => join(app.getPath("userData"), "theme.json")
 function savedTheme(): Theme {
   try {
@@ -66,9 +67,12 @@ function savedTheme(): Theme {
     return "system"
   }
 }
-const ground = () => (nativeTheme.shouldUseDarkColors ? GROUND.dark : GROUND.light)
+// A custom theme (themes.ts) brings its own appearance and canvas while it is on.
+let forced: "light" | "dark" | undefined
+const ground = () =>
+  activeTheme()?.canvas ?? (nativeTheme.shouldUseDarkColors ? GROUND.dark : GROUND.light)
 function applyTheme(theme: Theme) {
-  nativeTheme.themeSource = theme
+  nativeTheme.themeSource = forced ?? theme
   window?.setBackgroundColor(ground())
 }
 nativeTheme.on("updated", () => window?.setBackgroundColor(ground()))
@@ -121,6 +125,13 @@ ipcMain.handle("daemon:connect", () => {
 registerPlaces()
 registerStudio()
 registerAgents()
+registerThemes({
+  window: () => window,
+  onAppearance: (appearance) => {
+    forced = appearance
+    applyTheme(savedTheme())
+  },
+})
 ipcMain.handle("dialog:folder", async () => {
   if (!window) return undefined
   const result = await dialog.showOpenDialog(window, {

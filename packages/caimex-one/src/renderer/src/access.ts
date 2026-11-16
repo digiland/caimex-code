@@ -23,6 +23,9 @@ const RULES: Record<Access, PermissionRule[]> = {
     { action: "question", resource: "*", effect: "allow" },
     { action: "todowrite", resource: "*", effect: "allow" },
     { action: "skill", resource: "*", effect: "allow" },
+    // Showing a visual or changing the app's colours touches nothing of theirs.
+    { action: "show_visual", resource: "*", effect: "allow" },
+    { action: "app_theme", resource: "*", effect: "allow" },
   ],
   standard: [],
   full: [{ action: "*", resource: "*", effect: "allow" }],

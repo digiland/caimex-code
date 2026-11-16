@@ -73,7 +73,7 @@ export function Panel(props: {
   const changes = () => (diff.error ? [] : (diff.latest ?? []))
 
   return (
-    <aside class="panel">
+    <aside class="panel" data-ui="panel">
       <header class="panel-head drag">
         <div class="filters nodrag" role="tablist">
           <button role="tab" aria-selected={tab() === "made"} onClick={() => setTab("made")}>

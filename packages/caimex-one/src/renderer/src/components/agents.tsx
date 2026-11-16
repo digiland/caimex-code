@@ -1,20 +1,21 @@
 import { createMemo, createResource, createSignal, For, Show } from "solid-js"
 import { ACCESS, accessOf, rulesFor, type Access } from "../access"
-import type { Agent, Model, OwnAgent } from "../api"
+import type { Agent, Api, GeneratedImage, Model, OwnAgent } from "../api"
 import { roleLabel } from "../threads"
-import { Icon } from "../icons"
-import { withoutReach } from "../avatars"
+import { Icon, type IconName } from "../icons"
+import { FACE_ICONS, faceOf, portraitURL, withoutReach } from "../avatars"
+import { imageModels, pick } from "./images"
 import { lookOf, nameFromID, setLook } from "../looks"
 
 // The person's own agents: a profile or a bot with its own personality, instructions,
 // model and access. Start from a template or from nothing; they are saved as service
 // agents, so they show up in the role picker here and in the caimex command line.
 
-type Template = { emoji: string; name: string; description: string; system: string; model?: RegExp; color: string }
+type Template = { icon: IconName; name: string; description: string; system: string; model?: RegExp; color: string }
 
 const TEMPLATES: Template[] = [
   {
-    emoji: "⚡️",
+    icon: "spark",
     name: "Spark",
     description: "A witty, candid companion: straight answers, opinions, jokes when they fit",
     system:
@@ -23,7 +24,7 @@ const TEMPLATES: Template[] = [
     color: "#d4a84f",
   },
   {
-    emoji: "🎓",
+    icon: "cap",
     name: "Tutor",
     description: "Teaches a subject step by step and checks you've understood",
     system:
@@ -31,7 +32,7 @@ const TEMPLATES: Template[] = [
     color: "#7fa5ca",
   },
   {
-    emoji: "🧭",
+    icon: "compass",
     name: "Coach",
     description: "Helps you set a goal, plan the steps and keep going",
     system:
@@ -39,7 +40,7 @@ const TEMPLATES: Template[] = [
     color: "#14e0a1",
   },
   {
-    emoji: "🔍",
+    icon: "search",
     name: "Critic",
     description: "Gives honest, specific feedback on drafts, plans and ideas",
     system:
@@ -47,7 +48,7 @@ const TEMPLATES: Template[] = [
     color: "#de8a6a",
   },
   {
-    emoji: "🌍",
+    icon: "globe",
     name: "Translator",
     description: "Translates while keeping the tone, idiom and meaning",
     system:
@@ -55,7 +56,7 @@ const TEMPLATES: Template[] = [
     color: "#a18cd1",
   },
   {
-    emoji: "🎤",
+    icon: "mic",
     name: "Interviewer",
     description: "Runs a mock interview for a job you name, then gives feedback",
     system:
@@ -66,7 +67,15 @@ const TEMPLATES: Template[] = [
 
 const COLOURS = ["#7fa5ca", "#14e0a1", "#d4a84f", "#de8a6a", "#a18cd1", "#6fb3b8", "#c98bb9", "#8f98a8"]
 
-const EMOJI = ["⚡️", "🤖", "🎓", "🧭", "🔍", "🌍", "🎤", "💡", "📈", "🧪", "🎨", "🛠️", "📚", "🩺", "⚖️"]
+// Portrait styles. Each says what the picture should look like; the rest of the
+// prompt (who it is, a plain background in the agent's colour, no lettering) is shared.
+const PORTRAIT_STYLES: { id: string; label: string; prompt: string }[] = [
+  { id: "illustrated", label: "Illustrated", prompt: "a clean flat vector illustration with soft shapes and gentle shading" },
+  { id: "clay", label: "3D", prompt: "a soft 3D clay render with rounded forms and studio lighting" },
+  { id: "photo", label: "Photo", prompt: "a natural studio portrait photograph with shallow depth of field" },
+  { id: "line", label: "Line art", prompt: "minimal single-weight line art, like an icon drawn by hand" },
+  { id: "pixel", label: "Pixel", prompt: "crisp 32x32 pixel art scaled up, limited palette" },
+]
 
 const slug = (name: string) =>
   name
@@ -77,7 +86,12 @@ const slug = (name: string) =>
 
 type Draft = {
   id?: string
-  emoji: string
+  icon: IconName
+  // A portrait: "icon" shows the icon; otherwise the saved one (`image`, its version) or
+  // a new one waiting to be saved (`pending`).
+  face: "icon" | "portrait"
+  image?: string
+  pending?: GeneratedImage
   name: string
   description: string
   system: string
@@ -89,6 +103,7 @@ type Draft = {
 // Making or changing an agent, as a page of its own on the Agents tab: templates to
 // start from when it's new, then who it is, how it talks, its model and its access.
 export function AgentEditorPage(props: {
+  api: Api
   models: Model[]
   start: { agent?: OwnAgent; base?: Agent }
   onDone: (id?: string) => void
@@ -101,7 +116,8 @@ export function AgentEditorPage(props: {
   const fromTemplate = (template: Template): Draft => {
     const model = template.model ? props.models.find((item) => template.model!.test(item.id)) : undefined
     return {
-      emoji: template.emoji,
+      icon: template.icon,
+      face: "icon",
       name: template.name,
       description: template.description,
       system: template.system,
@@ -112,7 +128,9 @@ export function AgentEditorPage(props: {
   }
   const fromAgent = (agent: OwnAgent): Draft => ({
     id: agent.id,
-    emoji: lookOf(agent.id).emoji ?? "🤖",
+    icon: faceOf(agent.id).icon,
+    face: lookOf(agent.id).image ? "portrait" : "icon",
+    image: lookOf(agent.id).image,
     name: lookOf(agent.id).name ?? nameFromID(agent.id),
     description: agent.description ?? "",
     system: agent.system ?? "",
@@ -123,7 +141,8 @@ export function AgentEditorPage(props: {
   const blank = (): Draft =>
     props.start.base
       ? {
-          emoji: "🤖",
+          icon: faceOf(props.start.base.id).icon,
+          face: "icon",
           name: `My ${roleLabel(props.start.base.id)}`,
           description: props.start.base.description ?? "",
           system: "",
@@ -131,7 +150,7 @@ export function AgentEditorPage(props: {
           access: "standard",
           color: "#7fa5ca",
         }
-      : { emoji: "🤖", name: "", description: "", system: "", model: "", access: "standard", color: "#7fa5ca" }
+      : { icon: "bot", face: "icon", name: "", description: "", system: "", model: "", access: "standard", color: "#7fa5ca" }
   const [draft, setDraft] = createSignal<Draft>(props.start.agent ? fromAgent(props.start.agent) : blank())
   const isNew = () => !draft().id
 
@@ -156,7 +175,10 @@ export function AgentEditorPage(props: {
         color: current.color,
         permissions: [...rulesFor(current.access), ...kept],
       })
-      setLook(id, { emoji: current.emoji, name: current.name.trim() })
+      let image = current.face === "portrait" ? current.image : undefined
+      if (current.face === "portrait" && current.pending) image = await window.caimex.avatars.save({ id, ...current.pending })
+      if (current.face === "icon") await window.caimex.avatars.remove(id)
+      setLook(id, { icon: current.icon, image, name: current.name.trim() })
       props.onDone(id)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure))
@@ -167,15 +189,14 @@ export function AgentEditorPage(props: {
 
   async function remove(id: string) {
     await window.caimex.agents.remove(id)
+    await window.caimex.avatars.remove(id)
     props.onDone()
   }
 
   return (
     <div class="agent-editor-page">
       <aside class="agent-preview" style={{ "--agent": draft().color }}>
-        <span class="avatar" style={{ "--face": draft().color, width: "88px", height: "88px", "font-size": "44px" }}>
-          {draft().emoji}
-        </span>
+        <DraftFace draft={draft()} size={96} />
         <span class="agent-preview-name">{draft().name.trim() || "Your agent"}</span>
         <span class="agent-preview-about">{draft().description.trim() || "What it's for appears here."}</span>
         <span class="agent-preview-meta">
@@ -198,7 +219,9 @@ export function AgentEditorPage(props: {
                   onClick={() => setDraft(fromTemplate(template))}
                   title={template.description}
                 >
-                  <span class="agent-emoji">{template.emoji}</span>
+                  <span class="avatar" style={{ "--face": template.color, width: "34px", height: "34px" }}>
+                    <Icon name={template.icon} size={17} />
+                  </span>
                   <span class="template-name">{template.name}</span>
                 </button>
               )}
@@ -206,6 +229,7 @@ export function AgentEditorPage(props: {
           </div>
         </Show>
         <Editor
+          api={props.api}
           draft={draft()}
           models={props.models}
           saving={saving()}
@@ -221,6 +245,7 @@ export function AgentEditorPage(props: {
 }
 
 function Editor(props: {
+  api: Api
   draft: Draft
   models: Model[]
   saving: boolean
@@ -239,16 +264,37 @@ function Editor(props: {
   })
   return (
     <div class="agent-editor">
-      <div class="editor-head">
-        <div class="emoji-pick">
-          <For each={EMOJI}>
-            {(emoji) => (
-              <button classList={{ current: props.draft.emoji === emoji }} onClick={() => set("emoji", emoji)}>
-                {emoji}
-              </button>
-            )}
-          </For>
+      <div class="face-pick">
+        <div class="filters" role="tablist" aria-label="Face">
+          <button aria-selected={props.draft.face === "icon"} onClick={() => set("face", "icon")}>
+            Icon
+          </button>
+          <button aria-selected={props.draft.face === "portrait"} onClick={() => set("face", "portrait")}>
+            Portrait
+          </button>
         </div>
+        <Show
+          when={props.draft.face === "portrait"}
+          fallback={
+            <div class="icon-pick" role="radiogroup" aria-label="Icon">
+              <For each={FACE_ICONS}>
+                {(icon) => (
+                  <button
+                    role="radio"
+                    aria-checked={props.draft.icon === icon}
+                    aria-label={icon}
+                    style={{ "--face": props.draft.color }}
+                    onClick={() => set("icon", icon)}
+                  >
+                    <Icon name={icon} size={18} />
+                  </button>
+                )}
+              </For>
+            </div>
+          }
+        >
+          <PortraitMaker api={props.api} draft={props.draft} onMade={(image) => props.onChange({ ...props.draft, pending: image })} />
+        </Show>
       </div>
       <div class="colour-pick" role="radiogroup" aria-label="Colour">
         <For each={COLOURS}>
@@ -349,6 +395,126 @@ function Editor(props: {
           </button>
         </div>
       </div>
+    </div>
+  )
+}
+
+// The face as it will look once saved: a new portrait, the saved one, or the icon.
+function DraftFace(props: { draft: Draft; size: number }) {
+  const source = () =>
+    props.draft.face !== "portrait"
+      ? undefined
+      : props.draft.pending
+        ? `data:${props.draft.pending.mime};base64,${props.draft.pending.data}`
+        : props.draft.image && props.draft.id
+          ? portraitURL(props.draft.id, props.draft.image)
+          : undefined
+  return (
+    <span
+      class="avatar"
+      classList={{ portrait: !!source() }}
+      style={{ "--face": props.draft.color, width: `${props.size}px`, height: `${props.size}px` }}
+    >
+      <Show when={source()} fallback={<Icon name={props.draft.icon} size={Math.round(props.size * 0.48)} />}>
+        <img src={source()} alt="" />
+      </Show>
+    </span>
+  )
+}
+
+const COLOUR_WORDS: Record<string, string> = {
+  "#7fa5ca": "soft blue",
+  "#14e0a1": "mint green",
+  "#d4a84f": "warm gold",
+  "#de8a6a": "terracotta",
+  "#a18cd1": "lavender",
+  "#6fb3b8": "teal",
+  "#c98bb9": "dusty pink",
+  "#8f98a8": "slate grey",
+}
+
+// A portrait from any image model the Caimex gateway offers (GPT Image, Flux, Gemini…),
+// drawn from who the agent is.
+function PortraitMaker(props: { api: Api; draft: Draft; onMade: (image: GeneratedImage) => void }) {
+  const [models] = createResource(async () => imageModels(await props.api.imageModels().catch(() => [])))
+  const available = () => (models.error ? [] : (models.latest ?? []))
+  const [style, setStyle] = createSignal(PORTRAIT_STYLES[0].id)
+  const [chosen, setChosen] = createSignal("auto")
+  const [idea, setIdea] = createSignal("")
+  const [busy, setBusy] = createSignal(false)
+  const [error, setError] = createSignal<string>()
+
+  const prompt = () => {
+    const who = props.draft.name.trim() || "an assistant"
+    const about = props.draft.description.trim()
+    const look = PORTRAIT_STYLES.find((item) => item.id === style())!.prompt
+    return [
+      `A square profile picture for an AI assistant called ${who}${about ? ` (${about.replace(/\.$/, "")})` : ""}.`,
+      idea().trim() ? `It shows ${idea().trim()}.` : "Show a friendly character or emblem that fits what it does.",
+      `Style: ${look}.`,
+      `One centred subject on a plain ${COLOUR_WORDS[props.draft.color] ?? `soft ${props.draft.color}`} background, readable at small sizes. No text, letters or logos.`,
+    ].join(" ")
+  }
+
+  async function make() {
+    const ref =
+      chosen() === "auto"
+        ? pick(available(), prompt())
+        : (() => {
+            const model = available().find((item) => `${item.providerID}/${item.id}` === chosen())
+            return model && { id: model.id, providerID: model.providerID }
+          })()
+    if (!ref) return setError("No image model is available. Sign in to Caimex to use its image models.")
+    setBusy(true)
+    setError(undefined)
+    try {
+      const result = await props.api.generateImage({ model: ref, prompt: prompt(), n: 1, aspect: "1:1" })
+      const image = result.images[0]
+      if (!image) throw new Error("The model sent nothing back. Try again or pick another model.")
+      props.onMade(image)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div class="portrait-maker">
+      <div class="portrait-row">
+        <DraftFace draft={props.draft} size={72} />
+        <div class="portrait-controls">
+          <div class="filters">
+            <For each={PORTRAIT_STYLES}>
+              {(item) => (
+                <button aria-selected={style() === item.id} onClick={() => setStyle(item.id)}>
+                  {item.label}
+                </button>
+              )}
+            </For>
+          </div>
+          <input
+            class="field"
+            placeholder="What it shows, if you have an idea: an owl in glasses, a lighthouse…"
+            value={idea()}
+            onInput={(event) => setIdea(event.currentTarget.value)}
+          />
+          <div class="portrait-actions">
+            <select class="field narrow" value={chosen()} onChange={(event) => setChosen(event.currentTarget.value)}>
+              <option value="auto">Best image model</option>
+              <For each={available()}>
+                {(model) => <option value={`${model.providerID}/${model.id}`}>{model.name}</option>}
+              </For>
+            </select>
+            <button class="button primary" disabled={busy()} onClick={() => void make()}>
+              {busy() ? "Drawing…" : props.draft.pending || props.draft.image ? "Draw another" : "Draw portrait"}
+            </button>
+          </div>
+        </div>
+      </div>
+      <Show when={error()}>
+        <p class="lib-error">{error()}</p>
+      </Show>
     </div>
   )
 }

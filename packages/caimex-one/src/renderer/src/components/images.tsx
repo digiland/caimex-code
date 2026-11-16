@@ -44,7 +44,7 @@ export const imageModels = (models: Model[]) =>
 // Readable lettering is the one thing only some models do well.
 const wantsText = (prompt: string) =>
   /["“”]|\b(text|words?|says|title|headline|caption|logo|label|sign)\b/i.test(prompt)
-function pick(models: Model[], prompt: string): ModelRef | undefined {
+export function pick(models: Model[], prompt: string): ModelRef | undefined {
   // In order of preference; the first pattern any model matches wins.
   const order = wantsText(prompt)
     ? [/^gpt-image-2$/, /^chatgpt-image/, /^gpt-image/]

@@ -2394,9 +2394,9 @@ select.field {
   gap: 4px;
   padding: 12px 13px;
   border-radius: 12px;
-  border: 1px solid var(--line);
-  border-top: 3px solid var(--agent, var(--line));
+  border: 1px solid transparent;
   background: var(--raised);
+  box-shadow: var(--lift);
   text-align: left;
 }
 .agent-card.new {
@@ -2409,10 +2409,6 @@ select.field {
 }
 .agent-card.new:hover {
   background: var(--hover);
-}
-.agent-emoji {
-  font-size: 22px;
-  line-height: 1;
 }
 .agent-name {
   font-weight: 600;
@@ -2452,8 +2448,13 @@ select.field {
 .template:hover {
   background: var(--hover);
 }
-.template .agent-emoji {
-  font-size: 16px;
+.template .avatar {
+  width: 24px !important;
+  height: 24px !important;
+}
+.template .avatar svg {
+  width: 13px;
+  height: 13px;
 }
 .agent-editor {
   display: flex;
@@ -2461,21 +2462,69 @@ select.field {
   gap: 12px;
   padding-top: 12px;
 }
-.emoji-pick {
+.face-pick {
   display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+}
+.icon-pick {
+  display: grid;
+  grid-template-columns: repeat(12, 36px);
+  gap: 6px;
+}
+.icon-pick button {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  background: var(--raised);
+}
+.icon-pick button:hover {
+  color: var(--text);
+  border-color: var(--line-strong);
+}
+.icon-pick button[aria-checked="true"] {
+  color: color-mix(in oklab, var(--face) 78%, var(--text));
+  background: color-mix(in srgb, var(--face) 18%, var(--raised));
+  border-color: transparent;
+  box-shadow: 0 0 0 1.5px var(--face), 0 4px 14px -4px color-mix(in srgb, var(--face) 55%, transparent);
+}
+@media (max-width: 1100px) {
+  .icon-pick {
+    grid-template-columns: repeat(8, 36px);
+  }
+}
+.portrait-maker {
+  width: 100%;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--raised);
+  box-shadow: var(--lift);
+}
+.portrait-row {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+.portrait-controls {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.portrait-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 4px;
 }
-.emoji-pick button {
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
-  font-size: 18px;
-  border: 1px solid transparent;
-}
-.emoji-pick button.current {
-  border-color: var(--text);
-  background: var(--hover);
+.portrait-actions select {
+  max-width: 260px;
 }
 .form-row {
   display: flex;
@@ -2514,7 +2563,6 @@ select.field {
   padding: 0 12px;
   border-radius: 999px;
   border: 1px solid var(--line);
-  border-left: 3px solid var(--agent, var(--line));
   font-size: 13px;
   color: var(--muted);
 }
@@ -3249,7 +3297,6 @@ select.field {
   border-radius: 14px;
   background: var(--raised);
   border: 1px solid var(--line);
-  border-left: 4px solid var(--navy);
 }
 .welcome h2 {
   margin: 0 0 4px;
@@ -3311,8 +3358,8 @@ select.field {
   padding: 26px 18px 20px;
   border-radius: 18px;
   background: var(--raised);
-  border: 1px solid var(--line);
-  border-top: 4px solid var(--agent);
+  border: 1px solid transparent;
+  box-shadow: var(--lift), 0 18px 40px -18px color-mix(in srgb, var(--agent) 55%, transparent);
   text-align: center;
 }
 .agent-preview-name {
@@ -3353,4 +3400,376 @@ select.field {
   .agent-preview {
     display: none;
   }
+}
+
+/* ── Visuals: pages an agent shows inline ─────────────────────────────── */
+.visual {
+  margin: 10px 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+  overflow: hidden;
+}
+.visual-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.visual-title {
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.visual-head .ghost {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  opacity: 0.7;
+}
+.visual-head .ghost:hover {
+  opacity: 1;
+}
+.visual-frame {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  transition: height 0.18s ease;
+}
+.visual-pending {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+  padding: 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: 13px;
+}
+.visual-overlay {
+  padding: 40px;
+}
+.visual-full {
+  width: min(1400px, 100%);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.visual-full-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .visual-frame {
+    transition: none;
+  }
+}
+
+/* ── Themes ───────────────────────────────────────────────────────────── */
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 10px;
+  margin: 4px 0 10px;
+}
+.theme-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+  overflow: hidden;
+}
+.theme-card.current {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+.theme-swatch {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 64px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.theme-swatch-bar {
+  position: absolute;
+  left: 10px;
+  top: 12px;
+  width: 44%;
+  height: 7px;
+  border-radius: 4px;
+  opacity: 0.85;
+}
+.theme-swatch-dot {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+}
+.theme-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 4px 0 10px;
+  font-size: 12.5px;
+}
+.theme-card-foot .truncate {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+/* Edit and remove wait for the pointer, so the name has the room. */
+.theme-card-foot .ghost {
+  display: none;
+}
+.theme-card:hover .theme-card-foot .ghost,
+.theme-card:focus-within .theme-card-foot .ghost {
+  display: grid;
+}
+.theme-card-foot .ghost {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  place-items: center;
+}
+.theme-tag {
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--inline-bg);
+  color: var(--inline-ink);
+}
+.theme-card.new {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 98px;
+  border-style: dashed;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+.theme-card.new:hover {
+  color: var(--text);
+  border-color: var(--line-strong);
+}
+.theme-editor {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--raised);
+}
+.theme-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.theme-preset {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  border: 1px solid var(--line-strong);
+  cursor: pointer;
+}
+.theme-preset::after {
+  content: "";
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--dot);
+}
+.colour-input {
+  width: 46px;
+  height: 30px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--ground);
+  cursor: pointer;
+}
+.theme-css {
+  width: 100%;
+  min-height: 140px;
+  margin: 4px 0 8px;
+  font: 12.5px/1.5 var(--mono);
+  resize: vertical;
+}
+.theme-editor-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* ── Find in thread (⌘F) ──────────────────────────────────────────────── */
+.thread {
+  position: relative;
+}
+.find-bar {
+  position: absolute;
+  top: 52px;
+  right: 20px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 6px 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--raised);
+  box-shadow: var(--shadow);
+  color: var(--muted);
+}
+.find-bar input {
+  width: 200px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+.find-count {
+  min-width: 64px;
+  font-size: 12px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.find-bar .ghost {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+::highlight(find) {
+  background-color: color-mix(in srgb, var(--attention) 32%, transparent);
+  color: inherit;
+}
+::highlight(find-current) {
+  background-color: var(--attention);
+  color: #1a1206;
+}
+.composer-note {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+/* ── Depth instead of edge bars ───────────────────────────────────────────
+   Cards lift off the page with a soft drop shadow. A glow is kept for what
+   needs the person: signing in, a question or an approval, the box they are
+   typing in. Mint glows in the dark, Caimex navy in the light. */
+:root {
+  --lift: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 28px -6px rgba(0, 0, 0, 0.45);
+  --glow-colour: color-mix(in srgb, var(--primary) 30%, transparent);
+  --glow: 0 0 0 1px color-mix(in srgb, var(--primary) 38%, transparent), 0 8px 30px -4px var(--glow-colour),
+    0 1px 2px rgba(0, 0, 0, 0.3);
+  --glow-attention: 0 0 0 1px color-mix(in srgb, var(--attention) 50%, transparent),
+    0 8px 30px -4px color-mix(in srgb, var(--attention) 26%, transparent), 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --lift: 0 1px 2px rgba(10, 27, 74, 0.06), 0 10px 28px -8px rgba(10, 27, 74, 0.16);
+    --glow-colour: color-mix(in srgb, var(--primary) 18%, transparent);
+    --glow: 0 0 0 1px color-mix(in srgb, var(--primary) 22%, transparent), 0 10px 30px -6px var(--glow-colour),
+      0 1px 2px rgba(10, 27, 74, 0.06);
+    --glow-attention: 0 0 0 1px color-mix(in srgb, var(--attention) 55%, transparent),
+      0 10px 30px -6px color-mix(in srgb, var(--attention) 22%, transparent), 0 1px 2px rgba(10, 27, 74, 0.06);
+  }
+}
+
+.welcome {
+  border: 1px solid transparent;
+  box-shadow: var(--glow);
+}
+.agent-chip.current {
+  border-color: transparent;
+  box-shadow: 0 0 0 1px var(--agent, var(--line)), 0 4px 16px -4px color-mix(in srgb, var(--agent, var(--primary)) 40%, transparent);
+}
+.ask {
+  border-color: transparent;
+  box-shadow: var(--glow-attention);
+}
+.composer {
+  box-shadow: var(--lift);
+  transition: border-color 0.12s, box-shadow 0.18s;
+}
+.composer:focus-within {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--line));
+  box-shadow: var(--glow);
+}
+.visual,
+.theme-editor,
+.theme-card {
+  box-shadow: var(--lift);
+}
+.theme-card.current {
+  border-color: transparent;
+  box-shadow: var(--glow);
+}
+@media (prefers-reduced-motion: reduce) {
+  .composer {
+    transition: none;
+  }
+}
+
+/* ── Agent faces: a line icon on the agent's colour, or a portrait ──────── */
+.avatar {
+  color: color-mix(in oklab, var(--face) 78%, var(--text));
+  background: color-mix(in srgb, var(--face) 18%, var(--raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--face) 38%, transparent);
+}
+.avatar svg {
+  stroke-width: 1.5;
+}
+.avatar.portrait {
+  overflow: visible;
+  background: var(--raised);
+}
+.avatar.portrait img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+}
+.avatar.portrait.busy::after {
+  z-index: 1;
+}
+.agent-chip .avatar {
+  margin-left: -6px;
+}
+.agent-chip .avatar svg {
+  stroke-width: 1.7;
 }

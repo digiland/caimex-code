@@ -36,6 +36,8 @@ function permissions(input: { bash: "ask" | "deny"; outputs: string[] }): Rule[]
     // http-allow.json (see tools.ts): plugins can't raise permission prompts in 2.x.
     { action: "read_document", resource: "*", effect: "allow" },
     { action: "notify", resource: "*", effect: "allow" },
+    { action: "show_visual", resource: "*", effect: "allow" },
+    { action: "app_theme", resource: "*", effect: "allow" },
     { action: "edit", resource: "*", effect: "ask" },
     ...input.outputs.map((resource): Rule => ({ action: "edit", resource, effect: "allow" })),
     { action: "external_directory", resource: "*", effect: "ask" },

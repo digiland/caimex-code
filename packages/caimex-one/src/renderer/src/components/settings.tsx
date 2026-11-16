@@ -1,6 +1,8 @@
-import { createMemo, createResource, createSignal, For, Match, Show, Switch, type JSX } from "solid-js"
+import { createEffect, createMemo, createResource, createSignal, For, Match, Show, Switch, type JSX } from "solid-js"
 import { ACCESS } from "../access"
-import type { Theme } from "../api"
+import type { CustomTheme, Theme } from "../api"
+import { Icon } from "../icons"
+import { applyTheme, appearanceOf, PRESETS, themes } from "../themes"
 import { tidyPath } from "../format"
 import { prefs, setPref, type Prefs } from "../prefs"
 import { pickableRoles, roleLabel } from "../threads"
@@ -156,6 +158,20 @@ function General(props: { ws: Workspace }) {
       >
         <Toggle on={prefs.notify} label="Notifications" onChange={(on) => setPref("notify", on)} />
       </Row>
+      <Row
+        label="Steps it shows"
+        hint="Once a reply is done. Questions, approvals and errors always show, and so do pictures it makes."
+      >
+        <Choice
+          value={prefs.steps}
+          options={[
+            ["all", "Every step"],
+            ["problems", "Only problems"],
+            ["answer", "Just the answer"],
+          ]}
+          onPick={(value) => setPref("steps", value)}
+        />
+      </Row>
       <Row label="Show its thinking" hint="The model's reasoning, folded into the steps it took.">
         <Toggle on={prefs.showThinking} label="Show thinking" onChange={(on) => setPref("showThinking", on)} />
       </Row>
@@ -197,10 +213,15 @@ function General(props: { ws: Workspace }) {
 
 function Appearance() {
   const [theme, { refetch }] = createResource(() => window.caimex.theme.get())
+  const [editing, setEditing] = createSignal<CustomTheme>()
+  const active = () => themes().active
   return (
     <>
       <h3>Appearance</h3>
-      <Row label="Theme">
+      <Row
+        label="Light or dark"
+        hint={active() ? `${active()!.name} is a ${appearanceOf(active()!)} theme, so it decides while it's on.` : undefined}
+      >
         <Choice
           value={theme.error ? "system" : (theme.latest ?? "system")}
           options={THEMES}
@@ -217,7 +238,179 @@ function Appearance() {
           }}
         />
       </Row>
+      <h3>Colours</h3>
+      <div class="theme-grid">
+        <ThemeCard
+          name="Caimex"
+          canvas="#0b1a44"
+          accent="#14e0a1"
+          current={!active()}
+          onPick={() => void window.caimex.themes.use(null)}
+        />
+        <For each={themes().themes}>
+          {(item) => (
+            <ThemeCard
+              name={item.name}
+              canvas={item.canvas ?? "#0b0d12"}
+              accent={item.accent ?? "#14e0a1"}
+              current={active()?.id === item.id}
+              custom={!!item.css}
+              onPick={() => void window.caimex.themes.use(item.id)}
+              onEdit={() => setEditing({ ...item })}
+              onRemove={() => void window.caimex.themes.remove(item.id)}
+            />
+          )}
+        </For>
+        <button class="theme-card new" onClick={() => setEditing({ id: "", ...PRESETS[0], name: "My theme" })}>
+          <Icon name="plus" size={16} />
+          New theme
+        </button>
+      </div>
+      <p class="lib-hint">
+        Or ask any agent, in any chat: “make Caimex One look like a quiet library at night”. It can change the
+        colours and the layout, and you can always come back to Caimex here.
+      </p>
+      <Show when={editing()}>
+        <ThemeEditor start={editing()!} onDone={() => setEditing(undefined)} />
+      </Show>
     </>
+  )
+}
+
+function ThemeCard(props: {
+  name: string
+  canvas: string
+  accent: string
+  current: boolean
+  custom?: boolean
+  onPick: () => void
+  onEdit?: () => void
+  onRemove?: () => void
+}) {
+  return (
+    <div class="theme-card" classList={{ current: props.current }}>
+      <button class="theme-swatch" style={{ background: props.canvas }} onClick={props.onPick} title={`Use ${props.name}`}>
+        <span class="theme-swatch-bar" style={{ background: props.accent }} />
+        <span class="theme-swatch-dot" style={{ background: props.accent }} />
+      </button>
+      <div class="theme-card-foot">
+        <span class="truncate">{props.name}</span>
+        <Show when={props.custom}>
+          <span class="theme-tag" title="This theme changes the layout too">CSS</span>
+        </Show>
+        <span class="spacer" />
+        <Show when={props.onEdit}>
+          <button class="ghost" title="Edit" onClick={props.onEdit}>
+            <Icon name="brush" size={12} />
+          </button>
+        </Show>
+        <Show when={props.onRemove}>
+          <button class="ghost" title="Remove" onClick={props.onRemove}>
+            <Icon name="close" size={12} />
+          </button>
+        </Show>
+      </div>
+    </div>
+  )
+}
+
+const themeID = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40) || "theme"
+
+// Changes show on the app itself as they are made; Cancel puts back what was there.
+function ThemeEditor(props: { start: CustomTheme; onDone: () => void }) {
+  const before = themes().active
+  const [draft, setDraft] = createSignal<CustomTheme>({ ...props.start })
+  const [error, setError] = createSignal<string>()
+  const [showCss, setShowCss] = createSignal(!!props.start.css)
+  createEffect(() => applyTheme({ ...draft(), id: draft().id || "draft" }))
+  const update = (change: Partial<CustomTheme>) => setDraft({ ...draft(), ...change })
+  function cancel() {
+    applyTheme(before)
+    props.onDone()
+  }
+  async function save() {
+    const theme = draft()
+    if (!theme.name.trim()) return setError("Give it a name.")
+    try {
+      await window.caimex.themes.save({ ...theme, id: theme.id || themeID(theme.name) })
+      props.onDone()
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure))
+    }
+  }
+  return (
+    <div class="theme-editor">
+      <div class="theme-presets">
+        <For each={PRESETS}>
+          {(preset) => (
+            <button
+              class="theme-preset"
+              title={preset.name}
+              style={{ background: preset.canvas, "--dot": preset.accent }}
+              onClick={() =>
+                update({
+                  canvas: preset.canvas,
+                  accent: preset.accent,
+                  appearance: undefined,
+                  ...(draft().name === "My theme" || PRESETS.some((item) => item.name === draft().name)
+                    ? { name: preset.name }
+                    : {}),
+                })
+              }
+            />
+          )}
+        </For>
+      </div>
+      <Row label="Name">
+        <input class="field narrow" value={draft().name} onInput={(event) => update({ name: event.currentTarget.value })} />
+      </Row>
+      <Row label="Background" hint="The main surface; panels and lines are mixed from it.">
+        <input
+          type="color"
+          class="colour-input"
+          value={draft().canvas ?? "#0b0d12"}
+          onInput={(event) => update({ canvas: event.currentTarget.value, appearance: undefined })}
+        />
+      </Row>
+      <Row label="Accent" hint="Buttons, links, focus, your messages and the sidebar's tint.">
+        <input
+          type="color"
+          class="colour-input"
+          value={draft().accent ?? "#14e0a1"}
+          onInput={(event) => update({ accent: event.currentTarget.value })}
+        />
+      </Row>
+      <Row label="Custom CSS" hint="For layout changes. Nothing in it may load from the web.">
+        <button class="button quiet" onClick={() => setShowCss(!showCss())}>
+          {showCss() ? "Hide" : "Edit CSS"}
+        </button>
+      </Row>
+      <Show when={showCss()}>
+        <textarea
+          class="field theme-css"
+          spellcheck={false}
+          placeholder={"[data-ui=user-message] { border-radius: 4px; }\n[data-ui=sidebar] { width: 240px; }"}
+          value={draft().css ?? ""}
+          onInput={(event) => update({ css: event.currentTarget.value })}
+        />
+      </Show>
+      <Show when={error()}>
+        <p class="problem">{error()}</p>
+      </Show>
+      <div class="theme-editor-actions">
+        <button class="button quiet" onClick={cancel}>
+          Cancel
+        </button>
+        <button class="button primary" onClick={() => void save()}>
+          Save and use
+        </button>
+      </div>
+    </div>
   )
 }
 

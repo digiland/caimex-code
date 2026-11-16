@@ -3,6 +3,7 @@ import { folderName, tidyPath } from "../format"
 import { Icon, type IconName } from "../icons"
 import { roleLabel } from "../threads"
 import type { Workspace } from "../workspace"
+import { Avatar } from "./agents-page"
 import { Composer } from "./composer"
 import { AccessPicker, ModelPicker, ProjectPicker, RolePicker } from "./pickers"
 
@@ -53,7 +54,7 @@ export function Home(props: { ws: Workspace; onImages: () => void; onAgents: () 
   }
 
   return (
-    <div class="home">
+    <div class="home" data-ui="home">
       <div class="home-inner">
         <h1>
           {code()
@@ -132,6 +133,7 @@ export function Home(props: { ws: Workspace; onImages: () => void; onAgents: () 
                   style={{ "--agent": agent.color ?? "var(--line)" }}
                   onClick={() => ws.setRole(ws.role() === agent.id ? "build" : agent.id)}
                 >
+                  <Avatar id={agent.id} color={agent.color} size={20} />
                   {roleLabel(agent.id)}
                 </button>
               )}

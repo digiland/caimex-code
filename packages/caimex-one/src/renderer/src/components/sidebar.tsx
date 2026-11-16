@@ -83,10 +83,10 @@ export function Sidebar(props: {
   })
 
   return (
-    <aside class="sidebar">
+    <aside class="sidebar" data-ui="sidebar">
       <div class="drag sidebar-top" />
       <div class="sidebar-head">
-        <div class="tabs" role="tablist">
+        <div class="tabs" data-ui="tabs" role="tablist">
           <For each={[...KINDS, { id: "agents" as const, label: "Agents" }]}>
             {(kind) => (
               <button
@@ -130,7 +130,7 @@ export function Sidebar(props: {
             </label>
           </div>
 
-          <nav class="threads">
+          <nav class="threads" data-ui="thread-list">
             <For each={groups()}>
               {(group) => (
                 <section>
@@ -250,6 +250,7 @@ function Row(props: {
   return (
     <div
       class="row"
+      data-ui="thread-row"
       classList={{ current: ws.selected() === id(), unread: ws.unread().has(id()) }}
       onClick={() => ws.select(id())}
       onDblClick={props.onRename}

@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { homedir } from "node:os"
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
+import { createHash } from "node:crypto"
 import { BrowserWindow, ipcMain, net, protocol } from "electron"
 
 // What the app does with the files a thread makes: shows them (designs, images,
@@ -51,6 +52,8 @@ const TYPES: Record<string, string> = {
 export function servePreview() {
   protocol.handle(PREVIEW, async (request) => {
     const url = new URL(request.url)
+    if (url.host === "visual") return serveVisual(url.pathname.slice(1))
+    if (url.host === "avatar") return serveAvatar(decodeURIComponent(url.pathname.slice(1)))
     const path = normalize(decodeURIComponent(url.pathname))
     if (
       url.host !== "file" ||
@@ -70,6 +73,94 @@ export function servePreview() {
   })
 }
 
+// ---------------------------------------------------------------------------
+// Visuals: the small pages an agent shows inline with show_visual. The window hands one
+// over (its HTML and the colours to start in) and gets back a preview://visual/<key>
+// address. The page gets a content policy of its own: inline scripts and a few library
+// CDNs, no network, no forms; its frame's sandbox keeps it off the app's origin.
+
+const VISUAL_HOSTS = "https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com"
+const VISUAL_POLICY = [
+  "default-src 'none'",
+  `script-src 'unsafe-inline' 'unsafe-eval' ${VISUAL_HOSTS}`,
+  `style-src 'unsafe-inline' https://fonts.googleapis.com ${VISUAL_HOSTS}`,
+  "font-src data: https://fonts.gstatic.com",
+  "img-src data: blob:",
+  "media-src data: blob:",
+  "connect-src 'none'",
+  "form-action 'none'",
+  "base-uri 'none'",
+].join("; ")
+
+// What every visual starts with: the colours, a size report for the frame's height,
+// links handed to the app, and live theme changes.
+const visualHead = (vars: string, appearance: string) => `<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<style id="caimex-theme">:root{${vars}}</style>
+<style>:root{color-scheme:${appearance}}html,body{margin:0;padding:0;background:transparent;color:var(--foreground);font:14px/1.5 var(--font-sans);-webkit-font-smoothing:antialiased}body{padding:2px}*{box-sizing:border-box}a{color:var(--primary)}</style>
+<script>(()=>{const post=(m)=>parent.postMessage(Object.assign({caimexVisual:true},m),"*");let last=0;const size=()=>{const h=Math.ceil(document.documentElement.getBoundingClientRect().height);if(h!==last){last=h;post({type:"size",height:h})}};addEventListener("load",size);new ResizeObserver(size).observe(document.documentElement);addEventListener("message",(e)=>{if(e.source!==parent||!e.data||e.data.caimexTheme!==true)return;document.getElementById("caimex-theme").textContent=":root{"+e.data.vars+"}";document.documentElement.className=e.data.appearance;document.documentElement.style.colorScheme=e.data.appearance;dispatchEvent(new CustomEvent("caimex-theme",{detail:e.data.appearance}))});addEventListener("click",(e)=>{if(!e.isTrusted)return;const a=e.target.closest&&e.target.closest("a[href]");if(!a)return;e.preventDefault();if(/^https?:/.test(a.href))post({type:"link",href:a.href})},true);addEventListener("keydown",(e)=>{if(e.metaKey||e.ctrlKey)post({type:"key",key:e.key,shift:e.shiftKey})})})()</script>`
+
+function visualDocument(html: string, vars: string, appearance: string) {
+  const head = visualHead(vars, appearance)
+  if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (tag) => `${tag}${head}`).replace(/<html\b/i, `<html class="${appearance}"`)
+  if (/<html[^>]*>/i.test(html)) return html.replace(/<html[^>]*>/i, (tag) => `${tag}<head>${head}</head>`)
+  return `<!doctype html><html class="${appearance}"><head>${head}</head><body>${html}</body></html>`
+}
+
+// Kept for this run only; a thread re-stages its visuals when it is opened again.
+const visuals = new Map<string, string>()
+const MAX_VISUALS = 200
+
+function serveVisual(key: string) {
+  const page = visuals.get(key)
+  if (!page) return new Response("Not found", { status: 404 })
+  return new Response(page, {
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "content-security-policy": VISUAL_POLICY,
+      "cache-control": "no-store",
+    },
+  })
+}
+
+export function stageVisual(input: unknown) {
+  const { html, vars, appearance } = (input ?? {}) as { html?: unknown; vars?: unknown; appearance?: unknown }
+  if (typeof html !== "string" || html.length > 400_000) throw new Error("Bad visual")
+  const look = appearance === "light" ? "light" : "dark"
+  // Only "name: value;" pairs of custom properties get into the style block.
+  const safeVars = typeof vars === "string" ? vars.replace(/[<>{}]/g, "") : ""
+  const page = visualDocument(html, safeVars, look)
+  const key = createHash("sha256").update(page).digest("hex").slice(0, 32)
+  visuals.delete(key)
+  visuals.set(key, page)
+  while (visuals.size > MAX_VISUALS) visuals.delete(visuals.keys().next().value!)
+  return `${PREVIEW}://visual/${key}`
+}
+
+// ---------------------------------------------------------------------------
+// Agent portraits, made with an image model in the agent editor. Kept beside the
+// service's config (one file per agent) so they belong to the person, not this window.
+
+const avatarsDir = () => join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "caimex", "avatars")
+const AGENT_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+const AVATAR_TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" }
+const avatarFile = (id: string) =>
+  Object.keys(AVATAR_TYPES)
+    .map((extension) => join(avatarsDir(), `${id}.${extension}`))
+    .find((path) => existsSync(path))
+
+function serveAvatar(id: string) {
+  const path = AGENT_ID.test(id) ? avatarFile(id) : undefined
+  if (!path) return new Response("Not found", { status: 404 })
+  return new Response(readFileSync(path), {
+    headers: { "content-type": AVATAR_TYPES[extname(path).slice(1)], "cache-control": "no-store" },
+  })
+}
+
+function removeAvatar(id: string) {
+  for (const extension of Object.keys(AVATAR_TYPES)) rmSync(join(avatarsDir(), `${id}.${extension}`), { force: true })
+}
+
 export const previewURL = (path: string) => `${PREVIEW}://file${encodeURI(path)}`
 
 const memoryDir = () => join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "caimex", "memory")
@@ -83,6 +174,21 @@ const slug = (text: string) =>
     .slice(0, 40) || "image"
 
 export function registerStudio() {
+  ipcMain.handle("visual:stage", (_event, input: unknown) => stageVisual(input))
+  // Returns the portrait's version, which the window keeps to show the new one.
+  ipcMain.handle("avatars:save", (_event, input: unknown) => {
+    const { id, data, mime } = (input ?? {}) as { id?: unknown; data?: unknown; mime?: unknown }
+    if (typeof id !== "string" || !AGENT_ID.test(id)) throw new Error("Bad agent id")
+    if (typeof data !== "string" || data.length > 20 * 1024 * 1024) throw new Error("Bad image")
+    const extension = mime === "image/jpeg" ? "jpg" : mime === "image/webp" ? "webp" : "png"
+    mkdirSync(avatarsDir(), { recursive: true })
+    removeAvatar(id)
+    writeFileSync(join(avatarsDir(), `${id}.${extension}`), Buffer.from(data, "base64"))
+    return String(Date.now())
+  })
+  ipcMain.handle("avatars:remove", (_event, id: unknown) => {
+    if (typeof id === "string" && AGENT_ID.test(id)) removeAvatar(id)
+  })
   ipcMain.handle("preview:allow", (_event, directory: unknown) => {
     if (typeof directory !== "string" || !isAbsolute(directory) || !existsSync(directory)) return false
     allowed.add(resolve(directory))
@@ -117,7 +223,7 @@ export function registerStudio() {
   ipcMain.handle("studio:saveText", (_event, input: unknown) => {
     const { directory, name, text } = (input ?? {}) as { directory?: unknown; name?: unknown; text?: unknown }
     if (typeof directory !== "string" || !isAbsolute(directory) || !existsSync(directory)) throw new Error("No folder")
-    if (typeof name !== "string" || !/^[\w-]+(\/[\w.-]+)?\.md$/.test(name) || typeof text !== "string")
+    if (typeof name !== "string" || !/^[\w-]+(\/[\w.-]+)?\.(md|html)$/.test(name) || typeof text !== "string")
       throw new Error("Bad file")
     const path = join(directory, name)
     mkdirSync(dirname(path), { recursive: true })

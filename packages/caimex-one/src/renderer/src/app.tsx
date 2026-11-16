@@ -21,6 +21,8 @@ import { createWorkspace, NEW, type Workspace } from "./workspace"
 const SHORTCUTS: [string, string][] = [
   ["⌘N", "New chat, or new code thread in Code"],
   ["⌘K", "Go to a thread, or run a command"],
+  ["⌘1 – ⌘9", "Open the first nine threads in the list"],
+  ["⌘F", "Find in this thread"],
   ["⌘B", "Show or hide the thread list"],
   ["⌘J", "Show or hide what it made, changes and files"],
   ["⌘L", "Connections, skills and memory"],
@@ -30,6 +32,8 @@ const SHORTCUTS: [string, string][] = [
   ["Return", "Send (or ⌘Return, in Settings). While it works: read at the next step"],
   ["⌘Return", "While it works: hold the message until it has finished"],
   ["⇧Return", "New line"],
+  ["↑ ↓", "In the box: what you sent before"],
+  ["⌘S", "In the box: set the draft aside, or bring it back"],
   ["Esc Esc", "Stop the thread"],
   ["/", "Ready-made tasks, and /goal"],
   ["@", "Point at a file in the thread's folder"],
@@ -155,7 +159,13 @@ function Shell(props: { api: Api; reconnect: () => void }) {
       else if (key === ",") setSettingsOpen(true)
       else if (key === "/") setShortcutsOpen(!shortcutsOpen())
       else if (key === "l") setLibraryOpen(!libraryOpen())
-      else return
+      else if (/^[1-9]$/.test(key) && !event.shiftKey && !event.altKey) {
+        // In the order the list shows them, whichever list that is.
+        const rows = document.querySelectorAll<HTMLElement>("[data-ui=sidebar] [data-ui=thread-row]")
+        const row = rows[Number(key) - 1]
+        if (!row) return
+        row.click()
+      } else return
       event.preventDefault()
     }
     window.addEventListener("keydown", onKey)
@@ -163,7 +173,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
   })
 
   return (
-    <div class="app" classList={{ "no-sidebar": !sidebarOpen() }}>
+    <div class="app" data-ui="app" classList={{ "no-sidebar": !sidebarOpen() }}>
       <div class="main-row">
         <Show when={sidebarOpen()}>
           <Sidebar
@@ -175,7 +185,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
             onDelete={setDeleting}
           />
         </Show>
-        <main class="stage">
+        <main class="stage" data-ui="main">
           <Show
             when={ws.tab() === "agents"}
             fallback={
@@ -184,7 +194,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
                   when={ws.current()}
                   fallback={
                     <>
-                      <header class="thread-head drag">
+                      <header class="thread-head drag" data-ui="thread-header">
                         <Show when={!sidebarOpen()}>
                           <button class="ghost nodrag" title="Show threads (⌘B)" onClick={() => setSidebarOpen(true)}>
                             <Icon name="sidebar" />
@@ -220,6 +230,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
             <Show when={agentEdit()}>
               {(start) => (
                 <AgentEditorPage
+                  api={props.api}
                   models={ws.catalog().models}
                   start={start()}
                   onDone={(id) => {

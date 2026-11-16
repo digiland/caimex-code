@@ -13,6 +13,10 @@ export type Prefs = {
   defaultAccess: Access
   // Show the model's thinking in the transcript.
   showThinking: boolean
+  // How much of the work a finished reply keeps on show: every step, only steps that
+  // failed, or just the answer. While it works the steps show either way, except with
+  // "answer", where one line says what it is doing.
+  steps: "all" | "problems" | "answer"
   // The voice Talk mode reads replies in.
   voice: "alloy" | "ash" | "coral" | "echo" | "fable" | "nova" | "onyx" | "sage" | "shimmer"
   zoom: number
@@ -24,6 +28,7 @@ const DEFAULTS: Prefs = {
   defaultRole: "build",
   defaultAccess: "standard",
   showThinking: true,
+  steps: "all",
   voice: "coral",
   zoom: 1,
 }

@@ -1,8 +1,11 @@
 import { createStore } from "solid-js/store"
 
-// How the person's own agents look in this app: an emoji and a display name. The
-// service only knows an agent's id, description and colour; this is the face on top.
-type Look = { emoji?: string; name?: string }
+// How the person's own agents look in this app: a face and a display name. The service
+// only knows an agent's id, description and colour; this is what goes on top. A face is
+// a line icon, or a portrait made with an image model (kept as a file; `image` is its
+// version, so a new one replaces the old everywhere at once). `emoji` is what faces
+// were before icons and is read only to pick the nearest icon.
+export type Look = { icon?: string; image?: string; name?: string; emoji?: string }
 
 function load(): Record<string, Look> {
   try {

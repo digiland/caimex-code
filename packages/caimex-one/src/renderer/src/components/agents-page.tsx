@@ -1,7 +1,7 @@
 import { createMemo, createResource, createSignal, For, Match, Show, Switch, type JSX } from "solid-js"
 import { ACCESS, accessOf, rulesFor, type Access } from "../access"
 import type { Agent, OwnAgent, Session } from "../api"
-import { faceOf, isOwnAgent, reachOf, reachRules, withoutReach, type Reach } from "../avatars"
+import { faceOf, isOwnAgent, portraitURL, reachOf, reachRules, withoutReach, type Reach } from "../avatars"
 import { matches, relativeTime } from "../format"
 import { Icon } from "../icons"
 import { lookOf, nameFromID } from "../looks"
@@ -14,18 +14,16 @@ import type { Workspace } from "../workspace"
 
 export function Avatar(props: { id: string; color?: string; size?: number; busy?: boolean }) {
   const face = () => faceOf(props.id, props.color)
+  const size = () => props.size ?? 40
   return (
     <span
       class="avatar"
-      classList={{ busy: props.busy }}
-      style={{
-        "--face": face().color,
-        width: `${props.size ?? 40}px`,
-        height: `${props.size ?? 40}px`,
-        "font-size": `${Math.round((props.size ?? 40) * 0.5)}px`,
-      }}
+      classList={{ busy: props.busy, portrait: !!face().image }}
+      style={{ "--face": face().color, width: `${size()}px`, height: `${size()}px` }}
     >
-      {face().emoji}
+      <Show when={face().image} fallback={<Icon name={face().icon} size={Math.round(size() * 0.5)} />}>
+        <img src={portraitURL(props.id, face().image!)} alt="" draggable={false} />
+      </Show>
     </span>
   )
 }
@@ -69,7 +67,7 @@ export function AgentList(props: { ws: Workspace; onNew: () => void }) {
           <input placeholder="Find an agent" value={query()} onInput={(event) => setQuery(event.currentTarget.value)} />
         </label>
       </div>
-      <nav class="threads">
+      <nav class="threads" data-ui="thread-list">
         <For each={rows()}>
           {(row) => {
             const waiting = () => !!row.latest && ws.waiting().has(row.latest.id)
@@ -78,6 +76,7 @@ export function AgentList(props: { ws: Workspace; onNew: () => void }) {
             return (
               <button
                 class="contact"
+                data-ui="thread-row"
                 classList={{ current: ws.agentFocus() === row.agent.id }}
                 onClick={() => ws.focusAgent(row.agent.id)}
               >
@@ -254,7 +253,7 @@ function Profile(props: {
   }
 
   return (
-    <aside class="agent-profile">
+    <aside class="agent-profile" data-ui="agent-profile">
       <div class="profile-top">
         <Avatar id={id()} color={props.row.color} size={84} />
         <h2>{displayName(id())}</h2>

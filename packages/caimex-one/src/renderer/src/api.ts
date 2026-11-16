@@ -18,6 +18,20 @@ declare global {
         get(): Promise<Theme>
         set(theme: Theme): Promise<void>
       }
+      themes: {
+        get(): Promise<ThemeState>
+        use(id: string | null): Promise<void>
+        save(theme: CustomTheme): Promise<void>
+        remove(id: string): Promise<void>
+        onChange(listener: (state: ThemeState) => void): () => void
+      }
+      avatars: {
+        save(input: { id: string; data: string; mime: string }): Promise<string>
+        remove(id: string): Promise<void>
+      }
+      visual: {
+        stage(input: { html: string; vars: string; appearance: "light" | "dark" }): Promise<string>
+      }
       places: {
         info(): Promise<Places>
         newTask(name: string): Promise<string>
@@ -55,6 +69,19 @@ declare global {
 }
 
 export type Theme = "system" | "light" | "dark"
+
+// A look beyond Caimex's own (see main/themes.ts): two colours, optional single colours
+// and optional CSS.
+export type CustomTheme = {
+  id: string
+  name: string
+  appearance?: "light" | "dark"
+  canvas?: string
+  accent?: string
+  colors?: Record<string, string>
+  css?: string
+}
+export type ThemeState = { active: CustomTheme | null; themes: CustomTheme[] }
 
 // Where threads live: the shared folder for threads given none, and the root that
 // holds one folder per work task.

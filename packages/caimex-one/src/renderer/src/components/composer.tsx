@@ -18,6 +18,26 @@ function readImage(file: File) {
   })
 }
 
+// What was sent, newest last, for ↑ in an empty box; and drafts set aside with ⌘S.
+// Both are this app's own and shared by every thread, the way a shell's history is.
+function stored(key: string): string[] {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) ?? "[]") as unknown
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []
+  } catch {
+    return []
+  }
+}
+function store(key: string, list: string[]) {
+  try {
+    localStorage.setItem(key, JSON.stringify(list))
+  } catch {
+    // keeps working for this run
+  }
+}
+const SENT = "one.sent"
+const STASH = "one.stash"
+
 // The one place a person types. It is the same control on the start page and inside a
 // thread; the chips passed in below the text are what differ.
 export function Composer(props: {
@@ -45,6 +65,55 @@ export function Composer(props: {
   let picker!: HTMLInputElement
   let token: { start: number; end: number } | undefined
   let asked = 0
+  // While ↑/↓ walk the history: where in it, and what was in the box before.
+  let recalling = -1
+  let before = ""
+  const [note, setNote] = createSignal<string>()
+  let noteTimer: ReturnType<typeof setTimeout> | undefined
+  const say = (text: string) => {
+    setNote(text)
+    clearTimeout(noteTimer)
+    noteTimer = setTimeout(() => setNote(undefined), 2600)
+  }
+  onCleanup(() => clearTimeout(noteTimer))
+
+  function recall(step: 1 | -1) {
+    const sent = stored(SENT)
+    if (!sent.length) return false
+    if (recalling === -1) {
+      if (step === 1) return false
+      before = text()
+      recalling = sent.length
+    }
+    const next = recalling + step
+    if (next < 0) return true
+    if (next >= sent.length) {
+      recalling = -1
+      put(before)
+      return true
+    }
+    recalling = next
+    put(sent[next])
+    queueMicrotask(() => area.setSelectionRange(area.value.length, area.value.length))
+    return true
+  }
+
+  // ⌘S: set the draft aside, or, with an empty box, bring the last one back.
+  function stash() {
+    const list = stored(STASH)
+    const value = text()
+    if (value.trim()) {
+      store(STASH, [...list, value].slice(-10))
+      put("")
+      say(`Set aside. ⌘S in an empty box brings it back${list.length ? ` (${list.length + 1} waiting)` : ""}.`)
+      return
+    }
+    const last = list.at(-1)
+    if (!last) return say("Nothing set aside. ⌘S with text in the box keeps it for later.")
+    store(STASH, list.slice(0, -1))
+    put(last)
+    say(list.length > 1 ? `Brought back. ${list.length - 1} more set aside.` : "Brought back.")
+  }
 
   const resize = () => {
     area.style.height = "auto"
@@ -136,6 +205,11 @@ export function Composer(props: {
     setFiles([])
     setSuggestions([])
     drafts.delete(props.draftKey)
+    recalling = -1
+    if (value) {
+      const sent = stored(SENT).filter((item) => item !== value)
+      store(SENT, [...sent, value].slice(-50))
+    }
     void props.onSend(value, sending, later)
   }
 
@@ -152,6 +226,19 @@ export function Composer(props: {
       }
       if (event.key === "Escape") return void setSuggestions([])
     }
+    const mod0 = event.metaKey || event.ctrlKey
+    if (mod0 && !event.shiftKey && event.key.toLowerCase() === "s") {
+      event.preventDefault()
+      return stash()
+    }
+    // ↑ at the very start of the box (or in an empty one) goes back through what was
+    // sent; ↓ comes forward again, and past the newest puts back what was there.
+    if ((event.key === "ArrowUp" || event.key === "ArrowDown") && !mod0 && !event.shiftKey && !event.altKey) {
+      const atStart = area.selectionStart === 0 && area.selectionEnd === 0
+      const atEnd = area.selectionStart === area.value.length
+      if (event.key === "ArrowUp" && (atStart || !text() || recalling !== -1) && recall(-1)) return event.preventDefault()
+      if (event.key === "ArrowDown" && recalling !== -1 && atEnd && recall(1)) return event.preventDefault()
+    }
     if (event.key !== "Enter" || event.isComposing) return
     const mod = event.metaKey || event.ctrlKey
     // Return sends (⇧Return is a new line), or with that preference ⌘Return sends and
@@ -165,6 +252,7 @@ export function Composer(props: {
   return (
     <div
       class="composer"
+      data-ui="composer"
       classList={{ dragging: dragging() }}
       onDragOver={(event) => {
         event.preventDefault()
@@ -219,6 +307,7 @@ export function Composer(props: {
         placeholder={props.placeholder}
         value={text()}
         onInput={(event) => {
+          recalling = -1
           setText(event.currentTarget.value)
           resize()
           void lookup()
@@ -248,6 +337,11 @@ export function Composer(props: {
         />
         {props.chips}
         <span class="spacer" />
+        <Show when={note()}>
+          <span class="composer-note" role="status">
+            {note()}
+          </span>
+        </Show>
         <Show when={props.busy}>
           <button class="round stop" title="Stop (Esc)" onClick={props.onStop}>
             <Icon name="stop" size={14} />
@@ -255,6 +349,7 @@ export function Composer(props: {
         </Show>
         <button
           class="round send"
+          data-ui="send"
           title={props.busy ? "Return: read at the next step. ⌘Return: hold until it has finished" : "Send (Return)"}
           disabled={!text().trim() && files().length === 0}
           onClick={() => send()}
