@@ -1,0 +1,123 @@
+import { createMemo, Show } from "solid-js"
+import { ACCESS, accessLabel, type Access } from "../access"
+import type { ModelRef } from "../api"
+import { folderName, tidyPath } from "../format"
+import { Icon } from "../icons"
+import { contextLabel } from "../models"
+import { pickableRoles, roleHint, roleLabel } from "../threads"
+import type { Workspace } from "../workspace"
+import { Menu, type MenuItem } from "./menu"
+
+const PROVIDERS: Record<string, string> = { caimex: "Caimex", anthropic: "Anthropic", openai: "OpenAI" }
+
+// Who does the work.
+export function RolePicker(props: { ws: Workspace; value: string | undefined; onPick: (id: string) => void }) {
+  const items = createMemo<MenuItem[]>(() =>
+    pickableRoles(props.ws.catalog().agents).map((agent) => ({
+      id: agent.id,
+      label: roleLabel(agent.id),
+      detail: roleHint(agent),
+      checked: agent.id === (props.value ?? "build"),
+    })),
+  )
+  return (
+    <Menu items={items()} onPick={props.onPick} side="up" title="Who does the work">
+      <Icon name="person" size={14} />
+      {roleLabel(props.value)}
+      <Icon name="chevron" size={11} class="caret" />
+    </Menu>
+  )
+}
+
+export function ModelPicker(props: { ws: Workspace; value: ModelRef | undefined; onPick: (model: ModelRef) => void }) {
+  const items = createMemo<MenuItem[]>(() =>
+    props.ws.catalog().models.map((model) => ({
+      id: `${model.providerID}/${model.id}`,
+      label: model.name,
+      group: PROVIDERS[model.providerID] ?? model.providerID,
+      aside: contextLabel(model),
+      checked: model.id === props.value?.id && model.providerID === props.value?.providerID,
+    })),
+  )
+  const label = () => props.ws.modelOf(props.value)?.name ?? props.value?.id ?? "Default model"
+  return (
+    <Menu
+      items={items()}
+      side="up"
+      searchable
+      placeholder="Find a model"
+      title="Model"
+      onPick={(id) => {
+        const slash = id.indexOf("/")
+        props.onPick({ providerID: id.slice(0, slash), id: id.slice(slash + 1) })
+      }}
+    >
+      <span class="truncate">{label()}</span>
+      <Icon name="chevron" size={11} class="caret" />
+    </Menu>
+  )
+}
+
+// How much it may do without asking. Full access is a deliberate choice, so it is
+// confirmed before it takes effect.
+export function AccessPicker(props: { ws: Workspace; value: Access; onPick: (access: Access) => void }) {
+  const items = createMemo<MenuItem[]>(() =>
+    ACCESS.map((item) => ({ id: item.id, label: item.label, detail: item.detail, checked: item.id === props.value })),
+  )
+  return (
+    <Menu
+      items={items()}
+      side="up"
+      title="What it may do without asking"
+      onPick={(id) => {
+        const access = id as Access
+        if (access !== "full" || props.value === "full") return props.onPick(access)
+        props.ws.confirm({
+          title: "Give this thread full access?",
+          body: "It will edit files, run commands and read secrets files such as .env without asking first. Use it for work you would let run unattended.",
+          action: "Allow everything",
+          danger: true,
+          run: () => props.onPick("full"),
+        })
+      }}
+    >
+      <Icon name="shield" size={14} />
+      <Show when={props.value !== "standard"}>{accessLabel(props.value)}</Show>
+    </Menu>
+  )
+}
+
+// The project a new code thread works in.
+export function ProjectPicker(props: { ws: Workspace }) {
+  const home = () => props.ws.places()?.home
+  const items = createMemo<MenuItem[]>(() => [
+    ...props.ws
+      .recentFolders()
+      .slice(0, 10)
+      .map((directory) => ({
+        id: directory,
+        label: folderName(directory),
+        detail: tidyPath(directory, home()),
+        group: "Recent projects",
+        checked: props.ws.project() === directory,
+      })),
+    { id: "choose", label: "Open a project…", group: props.ws.recentFolders().length ? "Elsewhere" : undefined },
+  ])
+  return (
+    <Menu
+      items={items()}
+      side="up"
+      searchable={props.ws.recentFolders().length > 6}
+      placeholder="Find a project"
+      title="The project it works in"
+      onPick={(id) => {
+        if (id === "choose") return void props.ws.pickProject()
+        props.ws.chooseProject(id)
+      }}
+    >
+      <Icon name="folder" size={14} />
+      <span class="truncate">{props.ws.project() ? folderName(props.ws.project()!) : "Choose a project"}</span>
+      <Icon name="chevron" size={11} class="caret" />
+    </Menu>
+  )
+}

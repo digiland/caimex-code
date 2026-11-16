@@ -1,0 +1,103 @@
+# Caimex One
+
+One desktop app for chat, work and code, on the Caimex Code v2 background service.
+
+Three tabs. **Chat** is for everything that isn't a codebase: questions, research,
+writing, images, designs, errands on this Mac. It is just as able as Code (same agent,
+same tools); every chat gets a folder of its own under `~/Caimex Work`, so whatever it
+makes has somewhere to go. **Code** is work inside a project you pick. A chat can be
+moved into a project and becomes a code thread. **Agents** shows the same threads by who
+they're with, the way a messaging app lists people.
+
+## What's in it, and where it lives
+
+| Feature | Where | Built on |
+|---|---|---|
+| Who does the work: Assistant, Planner, Researcher, Analyst, Writer, Ops, your own agents | composer chip | service agents |
+| Your agents (profiles, bots: personality, instructions, model, access) | Library → Agents (⌘L) | `agents` in `~/.config/caimex/opencode.jsonc` |
+| Agents page: every agent like a contact, its conversations, and a profile with personality, access, connectors and skills per agent | Agents tab | the same config; skills and connectors as that agent's permission rules (`skill` + id, `<server>_*`) |
+| Model accounts: Caimex, OpenAI (ChatGPT sign-in), xAI (SuperGrok), Anthropic, Google… | Library → Connections | service integrations |
+| Tools (MCP): browser, GitHub, Notion, Linear, Slack, Postgres, any server | Library → Connections | `mcp.servers` in the config, plus runtime add |
+| Skills, including ones it learned while working | Library → Skills | `save_skill` in caimex-work |
+| Memory: facts about you and its own notes, editable, off switch | Library → Memory | `src/memory.ts` in caimex-work |
+| Goal: keep working until something is done | `/goal …`, bar above the composer | the service's goal plugin (falls back to the app on 2.2.0) |
+| Designs: posters, slides, social posts, rendered live, PNG/PDF export | side panel → Made (⌘J) | `design-studio` skill, `preview://`, Electron printToPDF |
+| Image studio: create/edit, styles, 1/2/4, history | image button in a thread | `/api/experimental/generate/image` |
+| Voice: Talk (turn by turn) and Live call (realtime, WebRTC) | mic in the composer (⌘⇧V) | caimex-voice plugin, `/api/experimental/voice/session` |
+| Steer or hold messages while it works; access per thread | composer | the service inbox; session permissions |
+| Preferences: send key, notifications, thinking, defaults, theme, text size, voice | Settings (⌘,) | this app |
+
+## Run
+
+```bash
+export PATH="$HOME/.bun-1.4.4/bin:$PATH"
+cd packages/caimex-one
+bun run dev         # dev window, DevTools on :9344
+bun run typecheck
+bun run build       # then: bunx electron-vite preview
+```
+
+It starts (or joins) the background service through the installed `caimex` CLI
+(`~/.local/bin/caimex`; override with `CAIMEX_CLI_PATH`), so threads are shared with the
+CLI and Caimex Code. `CAIMEX_CHAT_ROOT` and `CAIMEX_WORK_ROOT` move the two folders the
+app creates, which is how to try it without touching `~/Caimex` and `~/Caimex Work`.
+
+## Layout
+
+| Path | What it holds |
+|---|---|
+| `src/main` | window, service launcher (`daemon.ts`), folders (`places.ts`), notifications |
+| `src/renderer/src/api.ts` | every route and payload shape the app knows; service drift lands here |
+| `src/renderer/src/conversations.ts` | live event reducer for transcripts |
+| `src/renderer/src/workspace.ts` | all app state and actions; components only read and call it |
+| `src/renderer/src/components` | sidebar, start page, thread, transcript, composer, side panel, palette |
+
+## Service contract notes (2.2.0)
+
+Found by driving the app against the live service; each one silently breaks a client
+written for 2.1:
+
+- Tool events name the call `id` (was `callID`); text and reasoning are keyed by
+  `ordinal` within the step. Reading the old names collapses parallel tool calls into one.
+- Questions arrive as `form.created` with the form under `data.form` and no top-level
+  `sessionID`; permissions as `permission.asked`. The app treats any such event as a hint
+  and re-reads the thread's lists.
+- `/api/form` and `/api/permission/request` are scoped to a folder, not global. "Which
+  threads are waiting" is asked per thread.
+- A failed model call is retried by the service for a long time
+  (`session.retry.scheduled`); without showing it, a model that is down looks like one
+  that is thinking.
+- `/api/session/{id}/diff` covers the newest turn unless given `from`/`to`, and only in
+  folders under git.
+- `/api/project` answers with a bare array, not `{ data }`.
+
+## Package
+
+The app carries its own copy of the service: the v2 CLI built from this repo
+(`packages/cli`), plus `packages/caimex-work` bundled to one file. Never the 1.x line.
+
+```bash
+cd packages/cli && bun run script/build.ts --target=opencode-darwin-arm64 --outdir=dist-mac-arm64
+cd ../caimex-one && bun run package:local   # unsigned, this Mac: dist/mac-arm64/Caimex One.app
+bun run package                             # both architectures, dmg + zip (build the x64 CLI too)
+```
+
+On first connect a packaged app adds its `Resources/caimex-work` to
+`~/.config/caimex/opencode.jsonc`, unless some copy of caimex-work is already listed.
+Signing follows the same environment variables as Caimex Code (see
+`electron-builder.config.ts`).
+
+A packaged app's CLI is usually a different version from an installed `caimex`, and
+`service start` from a different version can replace the running service, stopping
+work in progress. To try a build without that, give it its own service:
+
+```bash
+export XDG_CONFIG_HOME=/tmp/one/config XDG_DATA_HOME=/tmp/one/data XDG_STATE_HOME=/tmp/one/state XDG_CACHE_HOME=/tmp/one/cache
+"dist/mac-arm64/Caimex One.app/Contents/Resources/caimex-cli" service set port 51999
+"dist/mac-arm64/Caimex One.app/Contents/MacOS/Caimex One" --remote-debugging-port=9355
+```
+
+## Not built yet
+
+A release job and auto-update, scheduled tasks, the agent browser pane, a terminal,
+voice. Caimex Code (`packages/caimex-code-app`) has working versions of each to bring over.

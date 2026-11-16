@@ -130,6 +130,24 @@
         "vite-plugin-solid": "catalog:",
       },
     },
+    "packages/caimex-one": {
+      "name": "@caimex/one",
+      "version": "0.1.0",
+      "devDependencies": {
+        "app-builder-lib": "26.15.7",
+        "dompurify": "catalog:",
+        "electron": "44.4.5",
+        "electron-builder": "26.15.7",
+        "electron-vite": "^5",
+        "jsonc-parser": "3.3.1",
+        "marked": "catalog:",
+        "shiki": "catalog:",
+        "solid-js": "catalog:",
+        "typescript": "catalog:",
+        "vite": "catalog:",
+        "vite-plugin-solid": "catalog:",
+      },
+    },
     "packages/caimex-voice": {
       "name": "@caimex/voice",
       "version": "0.1.0",
@@ -1539,6 +1557,8 @@
     "@bruits/satteri-win32-x64-msvc": ["@bruits/satteri-win32-x64-msvc@0.9.5", "", { "os": "win32", "cpu": "x64" }, "sha512-5Kw9ZAtTGS8WHizyn+CJhjjfIQrw+7jcZodpmpXJjefnO15M8UexIi6JR2E5thyvsmHyhL6ZDDMUNR4bKJPd4g=="],
 
     "@caimex/code-app": ["@caimex/code-app@workspace:packages/caimex-code-app"],
+
+    "@caimex/one": ["@caimex/one@workspace:packages/caimex-one"],
 
     "@caimex/voice": ["@caimex/voice@workspace:packages/caimex-voice"],
 

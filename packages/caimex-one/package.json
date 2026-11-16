@@ -1,0 +1,31 @@
+{
+  "name": "@caimex/one",
+  "private": true,
+  "version": "0.1.0",
+  "productName": "Caimex One",
+  "description": "Caimex One: chat, work and code in one desktop app, on the Caimex Code v2 daemon",
+  "type": "module",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "typecheck": "tsc -b",
+    "stage": "bun ./scripts/stage.ts",
+    "package": "bun run stage && electron-vite build && electron-builder --mac --arm64 --x64 --config electron-builder.config.ts --publish never",
+    "package:local": "bun run stage --arch=arm64 && electron-vite build && electron-builder --mac --arm64 --dir --config electron-builder.config.ts --publish never"
+  },
+  "devDependencies": {
+    "app-builder-lib": "26.15.7",
+    "dompurify": "catalog:",
+    "electron": "44.4.5",
+    "electron-builder": "26.15.7",
+    "electron-vite": "^5",
+    "jsonc-parser": "3.3.1",
+    "marked": "catalog:",
+    "shiki": "catalog:",
+    "solid-js": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vite-plugin-solid": "catalog:"
+  }
+}

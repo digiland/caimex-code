@@ -1,0 +1,182 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { isAbsolute, join, relative, resolve } from "node:path"
+import { pathToFileURL } from "node:url"
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  nativeImage,
+  nativeTheme,
+  net,
+  Notification,
+  protocol,
+  shell,
+} from "electron"
+import { connect } from "./daemon"
+import { registerPlaces } from "./places"
+import { registerAgents } from "./agents"
+import { ensurePlugins } from "./plugins"
+import { previewScheme, registerStudio, servePreview } from "./studio"
+
+// Set before ready so userData, the single-instance lock and the Dock label are this
+// app's own. Dev runs get a separate name so they never contend with an installed build.
+app.setName(app.isPackaged ? "Caimex One" : "Caimex One Dev")
+
+if (!app.requestSingleInstanceLock()) app.quit()
+
+// Packaged builds serve the UI from oc://renderer rather than file://: the daemon's CORS
+// allows that origin and not file://.
+const RENDERER = { scheme: "oc", host: "renderer" }
+const rendererRoot = join(import.meta.dirname, "../renderer")
+protocol.registerSchemesAsPrivileged([
+  { scheme: RENDERER.scheme, privileges: { secure: true, standard: true, supportFetchAPI: true, stream: true } },
+  previewScheme,
+])
+
+function serveRenderer() {
+  protocol.handle(RENDERER.scheme, (request) => {
+    const url = new URL(request.url)
+    const file = resolve(rendererRoot, `.${decodeURIComponent(url.pathname)}`)
+    const inside = relative(rendererRoot, file)
+    if (url.host !== RENDERER.host || inside.startsWith("..") || isAbsolute(inside))
+      return new Response("Not found", { status: 404 })
+    return net.fetch(pathToFileURL(file).toString())
+  })
+}
+
+// Dev builds expose DevTools on localhost so the window can be inspected and
+// screenshotted from scripts. Never in a packaged app. (9333 is Caimex Code's.)
+if (!app.isPackaged) app.commandLine.appendSwitch("remote-debugging-port", process.env.CAIMEX_DEBUG_PORT ?? "9344")
+
+let window: BrowserWindow | undefined
+
+// Light, dark, or whatever macOS is doing. Kept on the main side as well as applied
+// here, so the window opens in the right colours instead of flashing the other ones.
+// Setting the app's theme source is all it takes: the page's own light/dark styles
+// follow it, as do the title bar and native menus.
+type Theme = "system" | "light" | "dark"
+const GROUND = { light: "#fbfaf8", dark: "#1b1a18" }
+const themeFile = () => join(app.getPath("userData"), "theme.json")
+function savedTheme(): Theme {
+  try {
+    const value = (JSON.parse(readFileSync(themeFile(), "utf8")) as { theme?: unknown }).theme
+    return value === "light" || value === "dark" ? value : "system"
+  } catch {
+    return "system"
+  }
+}
+const ground = () => (nativeTheme.shouldUseDarkColors ? GROUND.dark : GROUND.light)
+function applyTheme(theme: Theme) {
+  nativeTheme.themeSource = theme
+  window?.setBackgroundColor(ground())
+}
+nativeTheme.on("updated", () => window?.setBackgroundColor(ground()))
+
+function createWindow() {
+  window = new BrowserWindow({
+    title: "Caimex One",
+    width: 1240,
+    height: 820,
+    minWidth: 760,
+    minHeight: 520,
+    show: false,
+    backgroundColor: ground(),
+    ...(process.platform === "darwin"
+      ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 17 } }
+      : {}),
+    webPreferences: {
+      preload: join(import.meta.dirname, "../preload/index.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  })
+  window.once("ready-to-show", () => window?.show())
+  window.on("closed", () => (window = undefined))
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) void shell.openExternal(url)
+    return { action: "deny" }
+  })
+  if (process.env.ELECTRON_RENDERER_URL) void window.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else void window.loadURL(`${RENDERER.scheme}://${RENDERER.host}/index.html`)
+}
+
+function focusWindow() {
+  if (!window) return createWindow()
+  if (window.isMinimized()) window.restore()
+  window.show()
+  window.focus()
+}
+
+ipcMain.handle("daemon:connect", () => {
+  // A packaged app brings the work roles along; the service loads them when it starts.
+  try {
+    ensurePlugins()
+  } catch (error) {
+    console.warn("[plugins] could not register the bundled plugins", error)
+  }
+  return connect()
+})
+registerPlaces()
+registerStudio()
+registerAgents()
+ipcMain.handle("dialog:folder", async () => {
+  if (!window) return undefined
+  const result = await dialog.showOpenDialog(window, {
+    title: "Choose a folder",
+    properties: ["openDirectory", "createDirectory"],
+  })
+  return result.canceled ? undefined : result.filePaths[0]
+})
+// Only web links leave the app; anything else a renderer asks to open is refused.
+ipcMain.handle("shell:open", (_event, url: unknown) => {
+  if (typeof url === "string" && /^https?:\/\//.test(url)) return shell.openExternal(url)
+})
+ipcMain.handle("shell:reveal", (_event, path: unknown) => {
+  if (typeof path === "string" && isAbsolute(path) && existsSync(path)) shell.showItemInFolder(path)
+})
+ipcMain.handle("theme:get", () => savedTheme())
+ipcMain.handle("theme:set", (_event, theme: unknown) => {
+  if (theme !== "system" && theme !== "light" && theme !== "dark") return
+  applyTheme(theme)
+  mkdirSync(app.getPath("userData"), { recursive: true })
+  writeFileSync(themeFile(), JSON.stringify({ theme }))
+})
+ipcMain.handle("app:info", () => ({ version: app.getVersion(), packaged: app.isPackaged }))
+ipcMain.handle("fs:exists", (_event, path: unknown) => typeof path === "string" && isAbsolute(path) && existsSync(path))
+
+// A thread finished or is waiting on the person while the window was in the background.
+// Clicking the notification brings that thread forward.
+ipcMain.on("notify", (_event, input: { title?: unknown; body?: unknown; sessionID?: unknown }) => {
+  if (window?.isFocused() || !Notification.isSupported()) return
+  if (typeof input.title !== "string" || typeof input.body !== "string" || typeof input.sessionID !== "string") return
+  const sessionID = input.sessionID
+  const notification = new Notification({ title: input.title, body: input.body.slice(0, 240) })
+  notification.on("click", () => {
+    focusWindow()
+    window?.webContents.send("thread:open", sessionID)
+  })
+  notification.show()
+})
+
+app.on("second-instance", focusWindow)
+
+void app.whenReady().then(() => {
+  serveRenderer()
+  servePreview()
+  applyTheme(savedTheme())
+  // A packaged app takes its icon from the bundle; only a dev run needs one set.
+  if (process.platform === "darwin" && !app.isPackaged) {
+    const icon = nativeImage.createFromPath(join(app.getAppPath(), "resources", "dock.png"))
+    if (!icon.isEmpty()) app.dock?.setIcon(icon)
+  }
+  createWindow()
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  })
+})
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") app.quit()
+})

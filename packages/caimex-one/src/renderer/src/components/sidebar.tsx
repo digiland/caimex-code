@@ -1,0 +1,268 @@
+import { createMemo, createSignal, For, Show } from "solid-js"
+import type { Session } from "../api"
+import { folderName, matches, relativeTime, tidyPath } from "../format"
+import { Icon } from "../icons"
+import { KINDS } from "../threads"
+import { NEW, type Workspace } from "../workspace"
+import { AgentList } from "./agents-page"
+import { Menu } from "./menu"
+
+const DAY = 86_400_000
+
+// Two tabs, one list each. Threads that want something from you come first, then the
+// ones still working. After that Chat falls into place by when it was last touched and
+// Code by project, which is how people think about code.
+export function Sidebar(props: {
+  ws: Workspace
+  onSettings: () => void
+  onPalette: () => void
+  onLibrary: (tab?: "agents") => void
+  onDelete: (session: Session) => void
+}) {
+  const ws = props.ws
+  const [query, setQuery] = createSignal("")
+  const [renaming, setRenaming] = createSignal<string>()
+
+  const inTab = (session: Session) => ws.kind(session) === ws.tab()
+  const visible = createMemo(() =>
+    ws.sessions.list.filter(
+      (session) =>
+        inTab(session) && (!query() || matches(`${ws.threadTitle(session.id)} ${session.location.directory}`, query())),
+    ),
+  )
+  // Something in the other tab wants you: say so on its tab.
+  const elsewhere = (kind: string) =>
+    ws.sessions.list.filter((session) => ws.kind(session) === kind && ws.waiting().has(session.id)).length
+
+  const groups = createMemo(() => {
+    const now = Date.now()
+    const today = new Date().setHours(0, 0, 0, 0)
+    const sorted = [...visible()].sort((a, b) => b.time.updated - a.time.updated)
+    const needs = sorted.filter((session) => ws.waiting().has(session.id))
+    const working = sorted.filter((session) => !ws.waiting().has(session.id) && ws.busy(session.id))
+    const rest = sorted.filter((session) => !needs.includes(session) && !working.includes(session))
+    const groups: { key: string; label: string; title?: string; list: Session[]; alert?: boolean }[] = [
+      { key: "needs", label: "Needs you", list: needs, alert: true },
+      { key: "working", label: "Working", list: working },
+    ]
+    if (ws.tab() === "code") {
+      const byProject = new Map<string, Session[]>()
+      for (const session of rest) {
+        const list = byProject.get(session.location.directory) ?? []
+        list.push(session)
+        byProject.set(session.location.directory, list)
+      }
+      for (const [directory, list] of byProject)
+        groups.push({
+          key: directory,
+          label: folderName(directory),
+          title: tidyPath(directory, ws.places()?.home),
+          list,
+        })
+    } else {
+      const buckets: [string, Session[]][] = [
+        ["Today", []],
+        ["Yesterday", []],
+        ["This week", []],
+        ["Earlier", []],
+      ]
+      for (const session of rest) {
+        const at = session.time.updated
+        const index = at >= today ? 0 : at >= today - DAY ? 1 : now - at < 7 * DAY ? 2 : 3
+        buckets[index][1].push(session)
+      }
+      for (const [label, list] of buckets) groups.push({ key: label, label, list })
+    }
+    return groups.filter((group) => group.list.length > 0)
+  })
+
+  return (
+    <aside class="sidebar">
+      <div class="drag sidebar-top" />
+      <div class="sidebar-head">
+        <div class="tabs" role="tablist">
+          <For each={[...KINDS, { id: "agents" as const, label: "Agents" }]}>
+            {(kind) => (
+              <button
+                role="tab"
+                aria-selected={ws.tab() === kind.id}
+                onClick={() => {
+                  ws.setTab(kind.id)
+                  if (kind.id === "agents") return ws.focusAgent(ws.agentFocus() ?? "build")
+                  // Show this tab's start page, not a thread from the other one.
+                  const open = ws.current()
+                  if (open && ws.kind(open) !== kind.id) ws.select(NEW)
+                }}
+              >
+                {kind.label}
+                <Show when={ws.tab() !== kind.id && elsewhere(kind.id) > 0}>
+                  <span class="tab-alert" title="Waiting on you" />
+                </Show>
+              </button>
+            )}
+          </For>
+        </div>
+      </div>
+      <Show when={ws.tab() !== "agents"} fallback={<AgentList ws={ws} onNew={() => props.onLibrary("agents")} />}>
+        <>
+          <div class="sidebar-head">
+            <button class="new-thread" classList={{ current: ws.selected() === NEW }} onClick={() => ws.select(NEW)}>
+              <Icon name="plus" size={15} />
+              {ws.tab() === "code" ? "New code thread" : "New chat"}
+              <kbd>⌘N</kbd>
+            </button>
+            <label class="search">
+              <Icon name="search" size={14} />
+              <input
+                placeholder={ws.tab() === "code" ? "Find a code thread" : "Find a chat"}
+                value={query()}
+                onInput={(event) => setQuery(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") setQuery("")
+                }}
+              />
+            </label>
+          </div>
+
+          <nav class="threads">
+            <For each={groups()}>
+              {(group) => (
+                <section>
+                  <h3 classList={{ alert: group.alert }} title={group.title}>
+                    {group.label}
+                  </h3>
+                  <For each={group.list}>
+                    {(session) => (
+                      <Row
+                        ws={ws}
+                        session={session}
+                        renaming={renaming() === session.id}
+                        onRename={() => setRenaming(session.id)}
+                        onRenamed={() => setRenaming(undefined)}
+                        onDelete={() => props.onDelete(session)}
+                      />
+                    )}
+                  </For>
+                </section>
+              )}
+            </For>
+            <Show when={ws.sessions.loaded && visible().length === 0}>
+              <p class="empty">
+                {query()
+                  ? "Nothing matches."
+                  : ws.tab() === "code"
+                    ? "No code threads yet. Pick a project and ask for something."
+                    : "No chats yet. Ask for something to begin."}
+              </p>
+            </Show>
+          </nav>
+        </>
+      </Show>
+
+      <div class="sidebar-foot">
+        <button class="foot-button" onClick={props.onPalette} title="Search and commands">
+          <Icon name="search" size={14} />
+          Commands
+          <kbd>⌘K</kbd>
+        </button>
+        <button class="foot-button icon" onClick={() => props.onLibrary()} title="Skills, memory and tools (⌘L)">
+          <Icon name="spark" size={15} />
+        </button>
+        <button class="foot-button icon" onClick={props.onSettings} title="Settings (⌘,)">
+          <Icon name="gear" size={15} />
+        </button>
+      </div>
+    </aside>
+  )
+}
+
+function Row(props: {
+  ws: Workspace
+  session: Session
+  renaming: boolean
+  onRename: () => void
+  onRenamed: () => void
+  onDelete: () => void
+}) {
+  const ws = props.ws
+  const id = () => props.session.id
+  const kind = () => ws.kind(props.session)
+  // In Code the project is the group heading, so the row doesn't repeat it.
+  const where = () => undefined as string | undefined
+
+  const goal = () => {
+    const state = ws.goals[id()]?.state
+    return state === "active" ? "goal" : state === "blocked" ? "goal blocked" : state === "paused" ? "goal paused" : ""
+  }
+
+  function commit(value: string) {
+    props.onRenamed()
+    const title = value.trim()
+    if (title && title !== ws.threadTitle(id())) void ws.rename(id(), title)
+  }
+
+  return (
+    <div
+      class="row"
+      classList={{ current: ws.selected() === id(), unread: ws.unread().has(id()) }}
+      onClick={() => ws.select(id())}
+      onDblClick={props.onRename}
+    >
+      <span class="row-mark">
+        <Show
+          when={ws.busy(id()) || ws.waiting().has(id())}
+          fallback={<Icon name={ws.goals[id()] ? "flag" : kind()} size={14} />}
+        >
+          <span class="pulse" classList={{ waiting: ws.waiting().has(id()) }} />
+        </Show>
+      </span>
+      <span class="row-text">
+        <Show
+          when={!props.renaming}
+          fallback={
+            <input
+              class="row-rename"
+              value={ws.threadTitle(id())}
+              ref={(element) => queueMicrotask(() => element.select())}
+              onClick={(event) => event.stopPropagation()}
+              onBlur={(event) => commit(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") commit(event.currentTarget.value)
+                if (event.key === "Escape") props.onRenamed()
+              }}
+            />
+          }
+        >
+          <span class="row-title">{ws.threadTitle(id())}</span>
+        </Show>
+        <Show when={where() || goal()}>
+          <span class="row-where">{[goal(), where()].filter(Boolean).join(" · ")}</span>
+        </Show>
+      </span>
+      <span class="row-age">{relativeTime(props.session.time.updated)}</span>
+      <span class="row-menu" onClick={(event) => event.stopPropagation()}>
+        <Menu
+          class="ghost"
+          align="right"
+          title="More"
+          items={[
+            { id: "rename", label: "Rename" },
+            { id: "fork", label: "Duplicate" },
+            { id: "reveal", label: "Show folder in Finder" },
+            { id: "archive", label: "Archive" },
+            { id: "delete", label: "Delete…", danger: true },
+          ]}
+          onPick={(action) => {
+            if (action === "rename") props.onRename()
+            if (action === "fork") void ws.fork(id())
+            if (action === "reveal") void window.caimex.reveal(props.session.location.directory)
+            if (action === "archive") void ws.archive(id())
+            if (action === "delete") props.onDelete()
+          }}
+        >
+          <Icon name="more" size={14} />
+        </Menu>
+      </span>
+    </div>
+  )
+}

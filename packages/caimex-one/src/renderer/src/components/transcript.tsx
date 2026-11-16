@@ -1,0 +1,595 @@
+import { createContext, createMemo, createResource, createSignal, For, Match, Show, Switch, useContext } from "solid-js"
+import {
+  isAssistant,
+  isInterruption,
+  isUser,
+  type AssistantMessage,
+  type DiffFile,
+  type Message,
+  type Part,
+  type ReasoningPart,
+  type TextPart,
+  type ToolPart,
+  type UserMessage,
+} from "../api"
+import type { Conversation } from "../conversations"
+import { compact, duration, tidyPath } from "../format"
+import { continuationRound, goalObjective, isGoalPrompt, withoutMarkers } from "../goals"
+import { Icon } from "../icons"
+import { Markdown } from "./markdown"
+import { prefs } from "../prefs"
+
+// The daemon stores one assistant message per model step, so a single answer can span
+// dozens of them. The transcript reads better the way a person thinks of it: you asked,
+// it worked for a while, it said something. A reply is every step up to the next
+// question, cut into stretches of talk and stretches of work.
+type Segment =
+  | { key: string; kind: "text"; part: TextPart }
+  | { key: string; kind: "work"; parts: (ToolPart | ReasoningPart)[] }
+type Block =
+  | { key: string; kind: "user"; message: UserMessage }
+  // `turnID` is the question this reply answers: what the service calls a turn.
+  | { key: string; kind: "reply"; turnID?: string; steps: AssistantMessage[]; segments: Segment[] }
+  | { key: string; kind: "note"; text: string }
+
+// Reads structure only (ids, part types), never text or tool state, so a streaming
+// reply re-runs this when a part appears, not on every token.
+function blocksOf(messages: Message[]) {
+  const blocks: Block[] = []
+  let reply: Extract<Block, { kind: "reply" }> | undefined
+  let turnID: string | undefined
+  let rounds = 0
+  for (const message of messages) {
+    if (isUser(message)) {
+      // A run that was steered mid-way is still one turn, counted from its first question.
+      if (reply || !turnID) turnID = message.id
+      reply = undefined
+      blocks.push({ key: message.id, kind: "user", message })
+      continue
+    }
+    // The service's goal plugin sends its kickoff and each round as notices, not as
+    // something the person said.
+    const meta = (message as { metadata?: { source?: string } }).metadata
+    if (message.type === "synthetic" && meta?.source === "goal") {
+      reply = undefined
+      rounds++
+      blocks.push({
+        key: message.id,
+        kind: "note",
+        text: rounds === 1 ? "Goal set. Working toward it" : `Continuing toward the goal · round ${rounds}`,
+      })
+      continue
+    }
+    if (message.type === "compaction") {
+      reply = undefined
+      blocks.push({ key: message.id, kind: "note", text: "Earlier conversation was summarized to free up room" })
+      continue
+    }
+    if (!isAssistant(message)) continue
+    if (!reply) {
+      reply = { key: message.id, kind: "reply", turnID, steps: [], segments: [] }
+      blocks.push(reply)
+    }
+    reply.steps.push(message)
+    message.content.forEach((part: Part, index) => {
+      const key = `${message.id}:${index}`
+      if (part.type === "text") return void reply!.segments.push({ key, kind: "text", part })
+      const last = reply!.segments.at(-1)
+      if (last?.kind === "work") last.parts.push(part)
+      else reply!.segments.push({ key, kind: "work", parts: [part] })
+    })
+  }
+  return blocks
+}
+
+// Opens a file the thread made in the side panel's Made tab.
+const PreviewContext = createContext<(path: string) => void>()
+
+export function Transcript(props: {
+  conversation: Conversation
+  busy: boolean
+  // The run is parked on a question or a permission.
+  waiting: boolean
+  home?: string
+  base?: string
+  onFork: (messageID: string) => void
+  onRetry: () => void
+  turnChanges: (turnID: string) => Promise<DiffFile[]>
+  onShowChanges: () => void
+  onPreview: (path: string) => void
+}) {
+  const blocks = createMemo(() => blocksOf(props.conversation.messages))
+  // Strings are stable across re-computation where fresh block objects are not, so the
+  // list keeps its rows (and their open/closed state) as the reply grows.
+  const keys = createMemo(() => blocks().map((block) => block.key))
+  const byKey = createMemo(() => new Map(blocks().map((block) => [block.key, block])))
+  const lastKey = () => keys().at(-1)
+  // Only the latest turns are asked what they changed; a long history would mean a
+  // request per turn just to open the thread.
+  const recent = createMemo(
+    () =>
+      new Set(
+        blocks()
+          .filter((block) => block.kind === "reply")
+          .slice(-4)
+          .map((block) => block.key),
+      ),
+  )
+
+  return (
+    <PreviewContext.Provider value={props.onPreview}>
+      <div class="transcript">
+        <For each={keys()}>
+          {(key) => {
+            const block = () => byKey().get(key)
+            return (
+              <Switch>
+                <Match when={block()?.kind === "user"}>
+                  <UserBubble message={(block() as Extract<Block, { kind: "user" }>).message} onFork={props.onFork} />
+                </Match>
+                <Match when={block()?.kind === "note"}>
+                  <div class="note">{(block() as Extract<Block, { kind: "note" }>).text}</div>
+                </Match>
+                <Match when={block()?.kind === "reply"}>
+                  <Reply
+                    block={block() as Extract<Block, { kind: "reply" }>}
+                    live={props.busy && key === lastKey()}
+                    waiting={props.waiting}
+                    home={props.home}
+                    base={props.base}
+                    turnChanges={recent().has(key) ? props.turnChanges : undefined}
+                    onShowChanges={props.onShowChanges}
+                  />
+                </Match>
+              </Switch>
+            )
+          }}
+        </For>
+        <For each={props.conversation.pending}>
+          {(pending) => (
+            <div class="user pending">
+              <div class="bubble">{pending.text}</div>
+            </div>
+          )}
+        </For>
+        <Show when={props.busy && blocks().at(-1)?.kind !== "reply"}>
+          <div class="thinking">
+            <span class="pulse" />
+            Starting
+          </div>
+        </Show>
+        <Show when={props.conversation.stalled}>
+          <div class="problem">
+            <span>No reply started. The message was accepted but nothing answered it.</span>
+            <button class="link" onClick={props.onRetry}>
+              Send again
+            </button>
+          </div>
+        </Show>
+      </div>
+    </PreviewContext.Provider>
+  )
+}
+
+function UserBubble(props: { message: UserMessage; onFork: (messageID: string) => void }) {
+  const images = () =>
+    ((props.message.files ?? []) as { uri?: string; data?: string; mime?: string; name?: string }[])
+      .map((file) => file.uri ?? (file.data && file.mime ? `data:${file.mime};base64,${file.data}` : undefined))
+      .filter((uri): uri is string => !!uri && uri.startsWith("data:image/"))
+  // The app's own goal nudges are part of the record, but nobody typed them.
+  const round = () => continuationRound(props.message.text)
+  const goal = () => (isGoalPrompt(props.message.text) ? goalObjective(props.message.text) : undefined)
+  return (
+    <Show when={round() === undefined} fallback={<div class="note">Continuing toward the goal · round {round()}</div>}>
+      <UserSaid {...props} text={goal() ?? props.message.text} goal={goal() !== undefined} images={images()} />
+    </Show>
+  )
+}
+
+function UserSaid(props: {
+  message: UserMessage
+  text: string
+  goal: boolean
+  images: string[]
+  onFork: (messageID: string) => void
+}) {
+  const images = () => props.images
+  return (
+    <div class="user">
+      <Show when={images().length}>
+        <div class="user-images">
+          <For each={images()}>{(uri) => <img src={uri} alt="" />}</For>
+        </div>
+      </Show>
+      <div class="bubble" classList={{ "is-goal": props.goal }}>
+        <Show when={props.goal}>
+          <span class="bubble-tag">
+            <Icon name="flag" size={12} />
+            Goal
+          </span>
+        </Show>
+        {props.text}
+      </div>
+      <div class="user-actions">
+        <button class="ghost" title="Copy" onClick={() => void navigator.clipboard.writeText(props.text)}>
+          <Icon name="copy" size={13} />
+        </button>
+        <button class="ghost" title="Branch into a new thread from here" onClick={() => props.onFork(props.message.id)}>
+          Branch
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function Reply(props: {
+  block: Extract<Block, { kind: "reply" }>
+  live: boolean
+  waiting: boolean
+  home?: string
+  base?: string
+  turnChanges?: (turnID: string) => Promise<DiffFile[]>
+  onShowChanges: () => void
+}) {
+  const keys = createMemo(() => props.block.segments.map((segment) => segment.key))
+  const tools = () =>
+    props.block.segments.flatMap((segment) =>
+      segment.kind === "work" ? segment.parts.filter((part): part is ToolPart => part.type === "tool") : [],
+    )
+  // What this turn changed on disk, asked once it has finished and only if it could
+  // have changed anything.
+  const [changes] = createResource(
+    () =>
+      !props.live &&
+      props.turnChanges &&
+      props.block.turnID &&
+      tools().some((tool) => tierOf(tool.name) === "write" || tierOf(tool.name) === "run")
+        ? props.block.turnID
+        : undefined,
+    (turnID) => props.turnChanges!(turnID),
+  )
+  const changed = () => (changes.error ? [] : (changes.latest ?? []))
+  // While it works, say what it is doing in plain words rather than just "Working".
+  const doing = () => {
+    const running = tools().findLast((tool) => tool.state.status === "running" || tool.state.status === "pending")
+    if (!running) return "Thinking"
+    return DOING[tierOf(running.name)]
+  }
+  const took = () => {
+    const first = props.block.steps[0]?.time.created
+    const last = props.block.steps.at(-1)?.time.completed
+    return first && last ? last - first : 0
+  }
+  const spent = () => props.block.steps.reduce((sum, step) => sum + (step.tokens?.output ?? 0), 0)
+  const byKey = createMemo(() => new Map(props.block.segments.map((segment) => [segment.key, segment])))
+  const failure = () => {
+    const error = props.block.steps.findLast((step) => step.error)?.error
+    return error && !isInterruption(error) ? (error.message ?? "The run failed") : undefined
+  }
+  // The daemon retries a failed model call on its own, for a long time. Say so, or a
+  // model that is down looks exactly like one that is thinking.
+  const retrying = () => {
+    const step = props.block.steps.at(-1)
+    return step?.retry && step.content.length === 0 ? step.retry : undefined
+  }
+  const empty = () => props.block.steps.every((step) => step.content.length === 0)
+  const stopped = () => isInterruption(props.block.steps.at(-1)?.error)
+  const text = () =>
+    props.block.segments
+      .filter((segment): segment is Extract<Segment, { kind: "text" }> => segment.kind === "text")
+      .map((segment) => withoutMarkers(segment.part.text))
+      .join("\n\n")
+  const [copied, setCopied] = createSignal(false)
+
+  return (
+    <div class="reply">
+      <For each={keys()}>
+        {(key) => {
+          const segment = () => byKey().get(key)
+          return (
+            <Switch>
+              <Match when={segment()?.kind === "text"}>
+                <Show when={withoutMarkers((segment() as Extract<Segment, { kind: "text" }>).part.text).trim()}>
+                  <Markdown text={withoutMarkers((segment() as Extract<Segment, { kind: "text" }>).part.text)} />
+                </Show>
+              </Match>
+              <Match when={segment()?.kind === "work"}>
+                <WorkRun
+                  parts={(segment() as Extract<Segment, { kind: "work" }>).parts}
+                  live={props.live && key === keys().at(-1)}
+                  home={props.home}
+                  base={props.base}
+                />
+              </Match>
+            </Switch>
+          )
+        }}
+      </For>
+      <Show when={props.live}>
+        <Show
+          when={retrying()}
+          fallback={
+            <div class="thinking">
+              <span class="pulse" classList={{ waiting: props.waiting }} />
+              {props.waiting ? "Waiting for your answer below" : doing()}
+            </div>
+          }
+        >
+          <div class="thinking retry">
+            <span class="pulse waiting" />
+            <span>
+              {retrying()!.error?.message ?? "The model didn't answer."} Trying again (attempt {retrying()!.attempt}).
+              Stop and pick another model if this keeps up.
+            </span>
+          </div>
+        </Show>
+      </Show>
+      <Show when={failure()}>
+        <div class="problem">{failure()}</div>
+      </Show>
+      <Show when={!props.live && !failure() && (stopped() || empty())}>
+        <div class="note left">{empty() ? "Stopped before it answered" : "Stopped"}</div>
+      </Show>
+      <Show when={!props.live && changed().length}>
+        <button class="turn-changes" title="See what this turn changed" onClick={props.onShowChanges}>
+          <Icon name="file" size={13} />
+          Edited {changed().length} {changed().length === 1 ? "file" : "files"}
+          <span class="add">+{changed().reduce((sum, file) => sum + file.additions, 0)}</span>
+          <span class="del">−{changed().reduce((sum, file) => sum + file.deletions, 0)}</span>
+        </button>
+      </Show>
+      <Show when={!props.live && text().trim()}>
+        <div class="reply-actions">
+          <button
+            class="ghost"
+            title="Copy reply"
+            onClick={() =>
+              void navigator.clipboard.writeText(text()).then(() => {
+                setCopied(true)
+                setTimeout(() => setCopied(false), 1400)
+              })
+            }
+          >
+            <Icon name={copied() ? "check" : "copy"} size={13} />
+          </button>
+          <Show when={took() > 0}>
+            <span class="turn-stats">
+              {duration(took())}
+              <Show when={spent() > 0}> · {compact(spent())} tokens written</Show>
+            </span>
+          </Show>
+        </div>
+      </Show>
+    </div>
+  )
+}
+
+// Risk tier is the colour system: what a step could do decides its dot.
+type Tier = "read" | "write" | "run" | "net" | "think"
+const TIERS: [Tier, RegExp][] = [
+  ["write", /^(edit|write|patch|multiedit|apply_patch|todowrite|todo|save_skill|notebook)/i],
+  ["run", /^(shell|bash|task|subagent|pty|terminal|exec)/i],
+  ["net", /^(web|fetch|browser|mcp|http|search_web|websearch)/i],
+]
+export const tierOf = (name: string): Tier => TIERS.find(([, pattern]) => pattern.test(name))?.[0] ?? "read"
+
+const DOING: Record<Tier, string> = {
+  read: "Reading",
+  write: "Editing files",
+  run: "Running a command",
+  net: "Looking online",
+  think: "Thinking",
+}
+
+const TIER_WORDS: Record<Tier, [string, string]> = {
+  read: ["read", "reads"],
+  write: ["edit", "edits"],
+  run: ["command", "commands"],
+  net: ["web call", "web calls"],
+  think: ["thought", "thoughts"],
+}
+
+// What a step did, in as few words as its input allows.
+function summaryOf(part: ToolPart, home?: string, base?: string) {
+  const input = part.state.input ?? {}
+  const text = (value: unknown) => (typeof value === "string" ? value : undefined)
+  const path = text(input.path) ?? text(input.filePath) ?? text(input.file)
+  if (part.name === "memory" && text(input.text))
+    return `${input.store === "user" ? "about you" : "notes"}: ${input.text}`
+  if (part.name === "save_skill" && text(input.name)) return `skill: ${input.name}`
+  if (text(input.command)) return text(input.command)!.split("\n")[0]
+  if (text(input.pattern)) return path ? `${input.pattern}  in ${tidyPath(path, home, base)}` : text(input.pattern)!
+  if (path) return tidyPath(path, home, base)
+  if (text(input.url)) return text(input.url)!
+  if (text(input.query)) return text(input.query)!
+  if (text(input.description)) return text(input.description)!
+  if (text(input.prompt)) return text(input.prompt)!.split("\n")[0]
+  if (Array.isArray(input.questions)) return (input.questions[0] as { question?: string })?.question ?? ""
+  if (text(input.name)) return text(input.name)!
+  const first = Object.values(input).find((value) => typeof value === "string") as string | undefined
+  return first?.split("\n")[0] ?? ""
+}
+
+function WorkRun(props: { parts: (ToolPart | ReasoningPart)[]; live: boolean; home?: string; base?: string }) {
+  const [open, setOpen] = createSignal<boolean>()
+  const tools = () => props.parts.filter((part): part is ToolPart => part.type === "tool")
+  // A few steps read fine as they are; a long stretch folds to one line once it's done.
+  const expanded = () => open() ?? (props.live || tools().length <= 3)
+  const counts = () => {
+    const tally = new Map<Tier, number>()
+    for (const tool of tools()) tally.set(tierOf(tool.name), (tally.get(tierOf(tool.name)) ?? 0) + 1)
+    return [...tally.entries()]
+  }
+  const took = () => {
+    const times = props.parts.flatMap((part) => {
+      const time = part.time as { created?: number; ran?: number; completed?: number } | undefined
+      return [time?.created ?? time?.ran, time?.completed].filter((value): value is number => !!value)
+    })
+    return times.length > 1 ? Math.max(...times) - Math.min(...times) : 0
+  }
+  const failed = () => tools().filter((tool) => tool.state.status === "error").length
+  const foldable = () => tools().length > 3
+
+  return (
+    <Show
+      when={
+        tools().length > 0 || props.live || props.parts.some((part) => part.type === "reasoning" && part.text?.trim())
+      }
+    >
+      <div class="work">
+        <Show when={foldable() && !props.live}>
+          <button class="work-summary" onClick={() => setOpen(!expanded())}>
+            <Icon name={expanded() ? "chevron" : "right"} size={12} />
+            <span class="work-count">{tools().length} steps</span>
+            <For each={counts()}>
+              {([tier, count]) => (
+                <span class="work-tally">
+                  <span class={`dot ${tier}`} />
+                  {count} {TIER_WORDS[tier][count === 1 ? 0 : 1]}
+                </span>
+              )}
+            </For>
+            <Show when={failed()}>
+              <span class="work-tally bad">{failed()} failed</span>
+            </Show>
+            <Show when={took() > 0}>
+              <span class="work-time">{duration(took())}</span>
+            </Show>
+          </button>
+        </Show>
+        <Show when={expanded()}>
+          <div class="work-lines">
+            <For each={props.parts}>
+              {(part) => (
+                <Show when={part.type === "tool"} fallback={<Thought part={part as ReasoningPart} />}>
+                  <ToolLine part={part as ToolPart} home={props.home} base={props.base} />
+                </Show>
+              )}
+            </For>
+          </div>
+        </Show>
+      </div>
+    </Show>
+  )
+}
+
+function Thought(props: { part: ReasoningPart }) {
+  const [open, setOpen] = createSignal(false)
+  const took = () => {
+    const time = props.part.time
+    return time?.completed && time.created ? time.completed - time.created : 0
+  }
+  if (!prefs.showThinking) return null
+  return (
+    <Show when={props.part.text?.trim()}>
+      <div class="line-wrap">
+        <button class="line" onClick={() => setOpen(!open())}>
+          <span class="dot think" />
+          <span class="line-name">Thought</span>
+          <span class="line-what">{open() ? "" : props.part.text.trim().split("\n")[0]}</span>
+          <Show when={took() > 0}>
+            <span class="line-time">{duration(took())}</span>
+          </Show>
+        </button>
+        <Show when={open()}>
+          <div class="line-detail prose">{props.part.text.trim()}</div>
+        </Show>
+      </div>
+    </Show>
+  )
+}
+
+// Files worth looking at once a step has written them.
+const PREVIEWABLE = /\.(html?|svg|md|png|jpe?g|webp|gif|pdf)$/i
+
+function ToolLine(props: { part: ToolPart; home?: string; base?: string }) {
+  const preview = useContext(PreviewContext)
+  const [open, setOpen] = createSignal(false)
+  // A design, image or document this step wrote, as an absolute path.
+  const made = () => {
+    if (props.part.state.status !== "completed" || tierOf(props.part.name) !== "write") return undefined
+    const input = props.part.state.input ?? {}
+    const path = [input.path, input.filePath, input.file].find((value): value is string => typeof value === "string")
+    if (!path || !PREVIEWABLE.test(path)) return undefined
+    return path.startsWith("/") ? path : props.base ? `${props.base}/${path}` : undefined
+  }
+  const status = () => props.part.state.status
+  const took = () => {
+    const time = props.part.time
+    const start = time?.ran ?? time?.created
+    return time?.completed && start ? time.completed - start : 0
+  }
+  const output = () => {
+    const state = props.part.state
+    if (state.status === "error") return state.error?.message ?? "Failed"
+    return (state.content ?? [])
+      .map((item) => item.text ?? "")
+      .join("\n")
+      .trim()
+  }
+  const input = () => {
+    const value = props.part.state.input ?? {}
+    if (typeof value.command === "string") return value.command
+    // An edit reads best as what went out and what came in.
+    if (typeof value.oldString === "string" && typeof value.newString === "string")
+      return [
+        ...value.oldString.split("\n").map((line: string) => `- ${line}`),
+        ...value.newString.split("\n").map((line: string) => `+ ${line}`),
+      ].join("\n")
+    if (typeof value.content === "string") return value.content
+    return JSON.stringify(value, null, 2)
+  }
+  const clip = (text: string) => (text.length > 6000 ? text.slice(0, 6000) + "\n… (cut short)" : text)
+  const isDiff = () => typeof props.part.state.input?.oldString === "string"
+
+  return (
+    <div class="line-wrap">
+      <button class="line" classList={{ failed: status() === "error" }} onClick={() => setOpen(!open())}>
+        <span
+          class={`dot ${tierOf(props.part.name)}`}
+          classList={{ running: status() === "running" || status() === "pending" }}
+        />
+        <span class="line-name">{props.part.name}</span>
+        <span class="line-what">{summaryOf(props.part, props.home, props.base)}</span>
+        <Show when={made() && preview}>
+          <span
+            class="line-preview"
+            role="button"
+            title="Look at it in the side panel"
+            onClick={(event) => {
+              event.stopPropagation()
+              preview!(made()!)
+            }}
+          >
+            Preview
+          </span>
+        </Show>
+        <span class="line-time">
+          <Switch>
+            <Match when={status() === "error"}>failed</Match>
+            <Match when={status() === "running" || status() === "pending"}>running</Match>
+            <Match when={took() > 0}>{duration(took())}</Match>
+          </Switch>
+        </span>
+      </button>
+      <Show when={open()}>
+        <div class="line-detail">
+          <pre classList={{ diff: isDiff() }}>
+            <Show when={isDiff()} fallback={clip(input())}>
+              <For each={clip(input()).split("\n")}>
+                {(line) => (
+                  <span classList={{ add: line.startsWith("+"), del: line.startsWith("-") }}>{line + "\n"}</span>
+                )}
+              </For>
+            </Show>
+          </pre>
+          <Show when={output()}>
+            <pre class="out" classList={{ bad: status() === "error" }}>
+              {clip(output())}
+            </pre>
+          </Show>
+        </div>
+      </Show>
+    </div>
+  )
+}

@@ -101,6 +101,17 @@ upstream merges stay easy.
   `packages/app/src/session/composer/voice.tsx`, in the `extraControls` slot of
   `composer/composer.tsx` and `composer/editor/editor.tsx`, filled in
   `session/composer/region.tsx` (upstream edits that `<Composer>` often: keep its props).
+- `packages/core/src/plugin/provider/caimex.ts`: image models. The provider also fetches
+  `/models?kind=image` and registers them with `type: "image"` and the
+  `openai-compatible/images` package, so `/api/experimental/generate/image` and the
+  `image_generate` tool work through the gateway with the Caimex sign-in.
+- `packages/caimex-work`: memory (`src/memory.ts`: a `memory` tool, two capped stores in
+  `~/.config/caimex/memory/`, injected through the session `context` hook, plus a
+  save-a-skill nudge after long tasks), the `design-studio` skill, and `designs/*` and
+  `images/*` as outputs the work roles may write without asking.
+- `packages/caimex-one`: Caimex One, a new desktop app (Electron, Solid) where chat, work
+  and code are one list of threads; no upstream code is touched. Its README lists the
+  2.2 service contract changes it had to absorb.
 - `packages/plugin/src/host.ts`: Bun's ResolveMessage isn't an Error, so a plugin folder
   without optional tui/rpc entries used to fail to load. Worth sending upstream.
 

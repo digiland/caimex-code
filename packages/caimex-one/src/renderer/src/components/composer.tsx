@@ -1,0 +1,267 @@
+import { createEffect, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js"
+import type { Attachment } from "../conversations"
+import { prefs } from "../prefs"
+import { Icon } from "../icons"
+
+export type Suggestion = { label: string; detail?: string; insert: string }
+export type Suggest = (kind: "mention" | "command", query: string) => Promise<Suggestion[]>
+
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024
+
+function readImage(file: File) {
+  return new Promise<Attachment | undefined>((resolve) => {
+    if (!file.type.startsWith("image/") || file.size > MAX_IMAGE_BYTES) return resolve(undefined)
+    const reader = new FileReader()
+    reader.onload = () => resolve({ uri: String(reader.result), name: file.name || "image" })
+    reader.onerror = () => resolve(undefined)
+    reader.readAsDataURL(file)
+  })
+}
+
+// The one place a person types. It is the same control on the start page and inside a
+// thread; the chips passed in below the text are what differ.
+export function Composer(props: {
+  // Changing this swaps the draft: each thread keeps its own.
+  draftKey: string
+  busy: boolean
+  placeholder: string
+  suggest?: Suggest
+  chips: JSX.Element
+  autofocus?: boolean
+  // Text placed in the box from outside (a starter, a retry).
+  seed?: { text: string; at: number }
+  // `later` is true for Cmd/Ctrl+Return: while the thread is working, hold the message
+  // until it has finished instead of having it read at the next step.
+  onSend: (text: string, files: Attachment[], later: boolean) => void | Promise<void>
+  onStop: () => void
+}) {
+  const drafts = new Map<string, string>()
+  const [text, setText] = createSignal("")
+  const [files, setFiles] = createSignal<Attachment[]>([])
+  const [suggestions, setSuggestions] = createSignal<Suggestion[]>([])
+  const [cursor, setCursor] = createSignal(0)
+  const [dragging, setDragging] = createSignal(false)
+  let area!: HTMLTextAreaElement
+  let picker!: HTMLInputElement
+  let token: { start: number; end: number } | undefined
+  let asked = 0
+
+  const resize = () => {
+    area.style.height = "auto"
+    area.style.height = Math.min(area.scrollHeight, 260) + "px"
+  }
+  const put = (value: string) => {
+    setText(value)
+    queueMicrotask(resize)
+  }
+
+  createEffect(
+    on(
+      () => props.draftKey,
+      (key, previous) => {
+        if (previous !== undefined) drafts.set(previous, text())
+        put(drafts.get(key) ?? "")
+        setFiles([])
+        setSuggestions([])
+        if (props.autofocus !== false) queueMicrotask(() => area.focus())
+      },
+    ),
+  )
+  createEffect(
+    on(
+      () => props.seed?.at,
+      () => {
+        if (!props.seed) return
+        put(props.seed.text)
+        area.focus()
+      },
+      { defer: true },
+    ),
+  )
+
+  // Typing anywhere lands in the box, the way a chat should behave.
+  onMount(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.key.length !== 1) return
+      const target = event.target as HTMLElement
+      if (target.closest("input, textarea, [contenteditable], .popover, .dialog")) return
+      area.focus()
+    }
+    window.addEventListener("keydown", onKey)
+    onCleanup(() => window.removeEventListener("keydown", onKey))
+  })
+
+  // "@que" finds files and "/co" finds commands, at the caret.
+  async function lookup() {
+    if (!props.suggest) return
+    const before = area.value.slice(0, area.selectionStart)
+    const mention = /(^|\s)@([^\s@]*)$/.exec(before)
+    const command = /^\/([\w-]*)$/.exec(before)
+    if (!mention && !command) {
+      token = undefined
+      return void setSuggestions([])
+    }
+    const query = mention ? mention[2] : command![1]
+    token = { start: before.length - query.length - 1, end: before.length }
+    const mine = ++asked
+    const found = await props.suggest(mention ? "mention" : "command", query).catch(() => [])
+    if (mine !== asked) return
+    setSuggestions(found.slice(0, 8))
+    setCursor(0)
+  }
+
+  function accept(suggestion: Suggestion | undefined) {
+    if (!suggestion || !token) return
+    const value = area.value
+    const next = value.slice(0, token.start) + suggestion.insert + " " + value.slice(token.end)
+    const caret = token.start + suggestion.insert.length + 1
+    put(next)
+    setSuggestions([])
+    queueMicrotask(() => {
+      area.focus()
+      area.setSelectionRange(caret, caret)
+    })
+  }
+
+  async function add(list: Iterable<File>) {
+    const read = await Promise.all([...list].map(readImage))
+    setFiles([...files(), ...read.filter((item): item is Attachment => !!item)].slice(0, 6))
+  }
+
+  function send(later = false) {
+    const value = text().trim()
+    if (!value && files().length === 0) return
+    const sending = files()
+    put("")
+    setFiles([])
+    setSuggestions([])
+    drafts.delete(props.draftKey)
+    void props.onSend(value, sending, later)
+  }
+
+  function onKeyDown(event: KeyboardEvent) {
+    if (suggestions().length) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault()
+        const step = event.key === "ArrowDown" ? 1 : -1
+        return void setCursor((cursor() + step + suggestions().length) % suggestions().length)
+      }
+      if (event.key === "Enter" || event.key === "Tab") {
+        event.preventDefault()
+        return accept(suggestions()[cursor()])
+      }
+      if (event.key === "Escape") return void setSuggestions([])
+    }
+    if (event.key !== "Enter" || event.isComposing) return
+    const mod = event.metaKey || event.ctrlKey
+    // Return sends (⇧Return is a new line), or with that preference ⌘Return sends and
+    // Return is a new line. While a thread works, ⌘⇧Return holds the message instead.
+    if (prefs.sendWith === "enter" ? !event.shiftKey : mod) {
+      event.preventDefault()
+      send(prefs.sendWith === "enter" ? mod : event.shiftKey)
+    }
+  }
+
+  return (
+    <div
+      class="composer"
+      classList={{ dragging: dragging() }}
+      onDragOver={(event) => {
+        event.preventDefault()
+        setDragging(true)
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(event) => {
+        event.preventDefault()
+        setDragging(false)
+        if (event.dataTransfer?.files.length) void add(event.dataTransfer.files)
+      }}
+    >
+      <Show when={suggestions().length}>
+        <div class="suggestions">
+          <For each={suggestions()}>
+            {(suggestion, index) => (
+              <button
+                class="popover-item"
+                classList={{ active: index() === cursor() }}
+                onMouseEnter={() => setCursor(index())}
+                onMouseDown={(event) => {
+                  event.preventDefault()
+                  accept(suggestion)
+                }}
+              >
+                <span class="popover-label mono">{suggestion.label}</span>
+                <Show when={suggestion.detail}>
+                  <span class="popover-aside">{suggestion.detail}</span>
+                </Show>
+              </button>
+            )}
+          </For>
+        </div>
+      </Show>
+      <Show when={files().length}>
+        <div class="attachments">
+          <For each={files()}>
+            {(file, index) => (
+              <div class="attachment">
+                <img src={file.uri} alt={file.name} />
+                <button title="Remove" onClick={() => setFiles(files().filter((_, position) => position !== index()))}>
+                  <Icon name="close" size={10} />
+                </button>
+              </div>
+            )}
+          </For>
+        </div>
+      </Show>
+      <textarea
+        ref={area}
+        rows={1}
+        placeholder={props.placeholder}
+        value={text()}
+        onInput={(event) => {
+          setText(event.currentTarget.value)
+          resize()
+          void lookup()
+        }}
+        onKeyDown={onKeyDown}
+        onPaste={(event) => {
+          const pasted = [...(event.clipboardData?.files ?? [])].filter((file) => file.type.startsWith("image/"))
+          if (!pasted.length) return
+          event.preventDefault()
+          void add(pasted)
+        }}
+      />
+      <div class="composer-bar">
+        <button class="chip icon" title="Attach an image" onClick={() => picker.click()}>
+          <Icon name="attach" size={15} />
+        </button>
+        <input
+          ref={picker}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          onChange={(event) => {
+            if (event.currentTarget.files) void add(event.currentTarget.files)
+            event.currentTarget.value = ""
+          }}
+        />
+        {props.chips}
+        <span class="spacer" />
+        <Show when={props.busy}>
+          <button class="round stop" title="Stop (Esc)" onClick={props.onStop}>
+            <Icon name="stop" size={14} />
+          </button>
+        </Show>
+        <button
+          class="round send"
+          title={props.busy ? "Return: read at the next step. ⌘Return: hold until it has finished" : "Send (Return)"}
+          disabled={!text().trim() && files().length === 0}
+          onClick={() => send()}
+        >
+          <Icon name="send" size={15} />
+        </button>
+      </div>
+    </div>
+  )
+}
