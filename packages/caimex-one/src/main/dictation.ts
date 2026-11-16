@@ -21,6 +21,9 @@ import { chatRoot } from "./places"
 
 export type Replacement = { from: string; to: string }
 export type DictationSettings = {
+  // Dictating into other apps (global shortcut, overlay, paste). Off for now: dictation
+  // works inside Caimex One only. Nothing in Settings turns it on yet.
+  everywhere: boolean
   shortcut: string
   // "toggle": press to start, press again to finish. The in-app mic also does hold-to-talk.
   style: "clean" | "verbatim" | "custom"
@@ -36,6 +39,7 @@ export type DictationSettings = {
 }
 
 const DEFAULTS: DictationSettings = {
+  everywhere: false,
   shortcut: "Alt+Space",
   style: "clean",
   instructions: "",
@@ -358,7 +362,8 @@ export function registerDictation(input: {
     if (registered) globalShortcut.unregister(registered)
     registered = undefined
     const shortcut = settings().shortcut
-    if (!shortcut) return { ok: true }
+    // Inside Caimex One the window handles the shortcut itself (composer.tsx).
+    if (!shortcut || !settings().everywhere) return { ok: true }
     try {
       if (globalShortcut.register(shortcut, toggle)) {
         registered = shortcut
@@ -371,6 +376,7 @@ export function registerDictation(input: {
   }
   app.whenReady().then(() => {
     bind()
+    if (!settings().everywhere) return
     // Made now and kept hidden, so the first dictation doesn't wait for it to load.
     hudWindow(input.loadHud)
     // Paste the last dictation again (as Hex does).

@@ -128,6 +128,46 @@ export function Composer(props: {
     }
   }
   onCleanup(() => dictation?.cancel())
+  // ⌥Space, in Caimex One: hold it and talk, or press it to start and again to finish.
+  // Only the main message box listens (a side chat's leaves it be).
+  onMount(() => {
+    if (props.grab === false) return
+    let downAt = 0
+    const isShortcut = (event: KeyboardEvent) =>
+      event.code === "Space" && event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey
+    const onDown = (event: KeyboardEvent) => {
+      if (!isShortcut(event)) return
+      // On macOS ⌥Space types a non-breaking space; this is the shortcut instead.
+      event.preventDefault()
+      if (event.repeat) return
+      if (dictating() === "off") {
+        downAt = Date.now()
+        void startDictating()
+      } else if (dictating() === "listening") void stopDictating()
+    }
+    const onUp = (event: KeyboardEvent) => {
+      if (event.code !== "Space" || dictating() !== "listening" || !downAt) return
+      // Held rather than pressed: letting go is finishing.
+      if (Date.now() - downAt > 450) void stopDictating()
+      downAt = 0
+    }
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !dictation) return
+      event.stopPropagation()
+      dictation.cancel()
+      dictation = undefined
+      setDictating("off")
+      setHeard("")
+    }
+    window.addEventListener("keydown", onDown, true)
+    window.addEventListener("keyup", onUp, true)
+    window.addEventListener("keydown", onEscape, true)
+    onCleanup(() => {
+      window.removeEventListener("keydown", onDown, true)
+      window.removeEventListener("keyup", onUp, true)
+      window.removeEventListener("keydown", onEscape, true)
+    })
+  })
   // A dictation started with the global shortcut while this window was in front comes
   // here rather than being pasted (main/dictation.ts).
   onMount(() => {
@@ -414,7 +454,7 @@ export function Composer(props: {
           title={
             dictating() === "listening"
               ? "Listening. Release, or tap again, to finish (Esc to cancel)"
-              : "Dictate: hold and talk, or tap to start and stop. Anywhere on your Mac: ⌥Space"
+              : "Dictate: hold and talk, or tap to start and stop (⌥Space)"
           }
           aria-pressed={dictating() !== "off"}
           style={{ "--level": String(micLevel()) }}

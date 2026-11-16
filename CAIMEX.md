@@ -111,7 +111,9 @@ upstream merges stay easy.
   `caimex-code/2` User-Agent, tries the transcription model, then falls back to a chat
   model that hears audio (gemini-3.6-flash measured best), and remembers which one works.
   The same call does dictation styles (clean or exact) and vocabulary. Caimex One's
-  dictation (`caimex-one/src/main/dictation.ts`) runs through it.
+  dictation (`caimex-one/src/main/dictation.ts`) runs through it; it works inside the app
+  only for now (⌥Space or the composer mic). Dictating into other apps is built but off
+  (`everywhere` in the app's dictation.json).
 - `packages/caimex-work`: memory (`src/memory.ts`: a `memory` tool, two capped stores in
   `~/.config/caimex/memory/`, injected through the session `context` hook, plus a
   save-a-skill nudge after long tasks), the `design-studio` skill, and `designs/*` and

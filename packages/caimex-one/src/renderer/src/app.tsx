@@ -35,6 +35,7 @@ const SHORTCUTS: [string, string][] = [
   ["⇧Return", "New line"],
   ["↑ ↓", "In the box: what you sent before"],
   ["⌘S", "In the box: set the draft aside, or bring it back"],
+  ["⌥Space", "Dictate: hold and talk, or press to start and again to finish"],
   ["Esc Esc", "Stop the thread"],
   ["/", "Ready-made tasks, and /goal"],
   ["@", "Point at a file in the thread's folder"],
@@ -139,8 +140,6 @@ function Shell(props: { api: Api; reconnect: () => void }) {
     const onKey = (event: KeyboardEvent) => {
       const command = event.metaKey || event.ctrlKey
       if (event.key === "Escape") {
-        // A dictation into this window (started with the shortcut) stops first.
-        void window.caimex.dictation.cancel()
         if (ws.confirming()) return ws.confirm(undefined)
         if (shortcutsOpen()) return setShortcutsOpen(false)
         if (studio()) return setStudio(undefined)

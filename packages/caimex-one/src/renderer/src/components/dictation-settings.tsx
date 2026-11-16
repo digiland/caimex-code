@@ -17,41 +17,6 @@ const KEEP: [number, string][] = [
   [30, "A month"],
 ]
 
-// "Alt+Space" as macOS writes it.
-export const shortcutLabel = (shortcut: string) =>
-  shortcut
-    .split("+")
-    .map((part) =>
-      ({ Command: "⌘", CommandOrControl: "⌘", Control: "⌃", Alt: "⌥", Option: "⌥", Shift: "⇧", Space: "Space" })[
-        part
-      ] ?? part,
-    )
-    .join("")
-
-// A key press as an Electron accelerator, once it has a modifier and a real key.
-function accelerator(event: KeyboardEvent) {
-  const key =
-    event.code === "Space"
-      ? "Space"
-      : /^Key[A-Z]$/.test(event.code)
-        ? event.code.slice(3)
-        : /^Digit\d$/.test(event.code)
-          ? event.code.slice(5)
-          : /^F\d{1,2}$/.test(event.code)
-            ? event.code
-            : undefined
-  if (!key) return undefined
-  const parts = [
-    event.metaKey && "Command",
-    event.ctrlKey && "Control",
-    event.altKey && "Alt",
-    event.shiftKey && "Shift",
-  ].filter(Boolean) as string[]
-  // A bare letter would fire every time it's typed.
-  if (!parts.length && !/^F\d/.test(key)) return undefined
-  return [...parts, key].join("+")
-}
-
 function Row(props: { label: string; hint?: string; children: JSX.Element }) {
   return (
     <div class="pref">
@@ -69,9 +34,7 @@ function Row(props: { label: string; hint?: string; children: JSX.Element }) {
 export function DictationSettingsPage() {
   const [current, { mutate }] = createResource(() => window.caimex.dictation.settings())
   const [models] = createResource(() => window.caimex.dictation.models().catch(() => []))
-  const [canPaste, { refetch: recheck }] = createResource(() => window.caimex.dictation.canPaste())
   const [problem, setProblem] = createSignal<string>()
-  const [recording, setRecording] = createSignal(false)
 
   async function save(change: Partial<DictationSettings>) {
     const next = { ...current()!, ...change }
@@ -79,22 +42,6 @@ export function DictationSettingsPage() {
     const result = await window.caimex.dictation.save(change)
     setProblem(result.ok ? undefined : result.error)
   }
-
-  // Recording a new shortcut: the next key press with a modifier.
-  onMount(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (!recording()) return
-      event.preventDefault()
-      event.stopPropagation()
-      if (event.key === "Escape") return setRecording(false)
-      const shortcut = accelerator(event)
-      if (!shortcut) return
-      setRecording(false)
-      void save({ shortcut })
-    }
-    window.addEventListener("keydown", onKey, true)
-    onCleanup(() => window.removeEventListener("keydown", onKey, true))
-  })
 
   const list = (text: string) =>
     text
@@ -108,35 +55,9 @@ export function DictationSettingsPage() {
         <>
           <h3>Dictation</h3>
           <p class="pref-intro">
-            Type by talking, in any app. Press the shortcut, speak, press it again: the words are written where you were
-            typing. In Caimex One, the mic in the message box does the same (hold it, or tap it).
+            Type by talking, in Caimex One. Hold ⌥Space and talk, or press it to start and again to finish; the mic in
+            the message box does the same. The words appear as you speak and land where the cursor is. Esc cancels.
           </p>
-          <Row label="Shortcut" hint="Press to start, press again to finish. Esc cancels. ⌥⇧V pastes the last one again.">
-            <button class="button quiet shortcut" classList={{ on: recording() }} onClick={() => setRecording(!recording())}>
-              {recording() ? "Press the keys…" : chosen().shortcut ? shortcutLabel(chosen().shortcut) : "None"}
-            </button>
-          </Row>
-          <Show when={problem()}>
-            <p class="lib-error">{problem()}</p>
-          </Show>
-          <Row
-            label="Typing into other apps"
-            hint={
-              canPaste()
-                ? "Allowed. Your clipboard is put back after each paste."
-                : "Caimex One needs Accessibility access to paste for you. Until then the words wait on the clipboard for ⌘V."
-            }
-          >
-            <Show when={!canPaste()} fallback={<span class="pref-ok">Allowed</span>}>
-              <button
-                class="button"
-                onClick={() => void window.caimex.dictation.askPaste().then(() => setTimeout(() => void recheck(), 1500))}
-              >
-                Allow…
-              </button>
-            </Show>
-          </Row>
-
           <h3>How it writes</h3>
           <div class="style-choices" role="radiogroup">
             <For each={STYLES}>
@@ -161,16 +82,6 @@ export function DictationSettingsPage() {
               onChange={(event) => void save({ instructions: event.currentTarget.value })}
             />
           </Show>
-          <Row
-            label="Exact words in"
-            hint="Apps where formatting would get in the way, such as terminals and code editors. Matched by name."
-          >
-            <input
-              class="field"
-              value={chosen().exactIn.join(", ")}
-              onChange={(event) => void save({ exactIn: list(event.currentTarget.value) })}
-            />
-          </Row>
           <Row label="Speech model" hint="From your Caimex models. Best available picks one that's working.">
             <select class="field narrow" value={chosen().model} onChange={(event) => void save({ model: event.currentTarget.value })}>
               <option value="">Best available</option>
