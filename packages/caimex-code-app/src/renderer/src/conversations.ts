@@ -82,7 +82,18 @@ export function createConversations(api: () => Api) {
       })
       // Deltas are skipped on replay: the history already holds some of that text and
       // each part's `ended` event carries the authoritative full text anyway.
-      for (const event of queued.get(sessionID) ?? []) if (!event.type.endsWith(".delta")) apply(event)
+      // Take the held events first: replaying them while they are still held makes
+      // `apply` hold each one again, and the loop grows until it throws "Invalid array
+      // length". Any event arriving during a load (a /goal kickoff, a busy session) hit it.
+      const waited = queued.get(sessionID) ?? []
+      queued.delete(sessionID)
+      // A step the loaded history already holds in full needs nothing replayed: its
+      // parts carry no ids to match against, so replaying would show them twice.
+      const finished = new Set(
+        page.messages.filter((message) => isAssistant(message) && message.time.completed).map((message) => message.id),
+      )
+      for (const event of waited)
+        if (!event.type.endsWith(".delta") && !finished.has(event.data.assistantMessageID as string)) apply(event)
     } catch (error) {
       // The daemon answers a session whose folder was deleted with a bare 500, which the
       // browser then reports as a CORS failure. Say what actually happened.
