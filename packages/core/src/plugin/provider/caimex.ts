@@ -175,6 +175,11 @@ export const CaimexPlugin = define<HttpClient.HttpClient | Bus.Service | Scope.S
     // project folder loads its own copy of this plugin, and a folder that started with an
     // empty list refused its first prompt ("Model unavailable") until its own fetch landed.
     let models: readonly (typeof CatalogModel.Type)[] = sharedCatalog ?? []
+    // Caimex: image models, listed apart. The gateway shows Caimex Code only chat and
+    // code models unless asked for a kind, and the image route checks only the key's
+    // own allow-list, so asking for `kind=image` is what lets sessions and the image
+    // API generate through the gateway with the same sign-in.
+    let images: readonly (typeof CatalogModel.Type)[] = sharedImages ?? []
 
     // Slow (the gateway probes its providers) and the one call that can fail while all
     // else works; a failure keeps the previous list rather than emptying the provider.
@@ -194,6 +199,15 @@ export const CaimexPlugin = define<HttpClient.HttpClient | Bus.Service | Scope.S
           Effect.logWarning("failed to load Caimex model catalog", { cause }).pipe(Effect.as(undefined)),
         ),
       )
+      const fetchedImages = yield* fetchModels(http, key, "image").pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("failed to load Caimex image models", { cause }).pipe(Effect.as(undefined)),
+        ),
+      )
+      if (fetchedImages !== undefined) {
+        images = fetchedImages
+        sharedImages = fetchedImages
+      }
       if (fetched === undefined) return
       models = fetched
       sharedCatalog = fetched
@@ -259,6 +273,32 @@ export const CaimexPlugin = define<HttpClient.HttpClient | Bus.Service | Scope.S
           draft.status = "active"
         })
       }
+      // Image models make pictures, not replies: they carry no tools and are never
+      // offered for a session, only to image generation.
+      for (const model of images) {
+        if (models.some((chat) => chat.id === model.id)) continue
+        providers.models.update(PROVIDER_ID, model.id, (draft) => {
+          draft.modelID = Model.ID.make(model.id)
+          draft.name = model.id
+          draft.type = "image"
+          // Image generation loads `<package>/images`, not the chat entrypoint.
+          draft.package = "@opencode/ai/providers/openai-compatible/images"
+          draft.cost = [
+            {
+              input: Money.USDPerMillionTokens.make(numeric(model.pricing?.input_per_1m) ?? 0),
+              output: Money.USDPerMillionTokens.make(numeric(model.pricing?.output_per_1m) ?? 0),
+              cache: { read: Money.USDPerMillionTokens.zero, write: Money.USDPerMillionTokens.zero },
+            },
+          ]
+          draft.capabilities = {
+            tools: false,
+            input: modalities(model.input_modalities ?? model.modalities, "text"),
+            output: ["image"],
+          }
+          draft.enabled = true
+          draft.status = "active"
+        })
+      }
     })
 
     // Every model request is sent with the app's generic User-Agent
@@ -318,6 +358,8 @@ export const CaimexPlugin = define<HttpClient.HttpClient | Bus.Service | Scope.S
 
 // Shared by every location's copy of the plugin in this process (see `models` above).
 let sharedCatalog: readonly (typeof CatalogModel.Type)[] | undefined
+// Caimex: the image models, shared the same way.
+let sharedImages: readonly (typeof CatalogModel.Type)[] | undefined
 
 function interval(seconds: number | undefined) {
   return seconds !== undefined && Number.isFinite(seconds) && seconds > 0 ? Duration.seconds(seconds) : DEFAULT_INTERVAL
@@ -333,11 +375,11 @@ const truthy = (value: string | undefined) => value === "1" || value?.toLowerCas
 
 // With a key the gateway narrows the list to that key and its workspace; a key it
 // refuses (revoked, expired) falls back to the signed-out list rather than none.
-function fetchModels(http: HttpClient.HttpClient, key?: string) {
+function fetchModels(http: HttpClient.HttpClient, key?: string, kind?: string) {
   const request = (key?: string) =>
     HttpClient.filterStatusOk(http)
       .execute(
-        HttpClientRequest.get(`${apiBase()}/models`).pipe(
+        HttpClientRequest.get(`${apiBase()}/models${kind ? `?kind=${kind}` : ""}`).pipe(
           HttpClientRequest.acceptJson,
           HttpClientRequest.setHeaders({
             "User-Agent": USER_AGENT,
