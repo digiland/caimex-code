@@ -29,13 +29,26 @@ export function Sidebar(props: {
     () => ws.archived(),
   )
 
-  const inTab = (session: Session) => ws.kind(session) === ws.tab()
+  // Side chats live in their thread's side panel, not in the list.
+  const inTab = (session: Session) => ws.kind(session) === ws.tab() && !ws.isSide(session.id)
+  // A snoozed thread comes back early if it needs you or starts working.
+  const asleep = (session: Session) =>
+    !!ws.snoozedUntil(session.id) && !ws.waiting().has(session.id) && !ws.busy(session.id)
   const visible = createMemo(() =>
     ws.sessions.list.filter(
       (session) =>
-        inTab(session) && (!query() || matches(`${ws.threadTitle(session.id)} ${session.location.directory}`, query())),
+        inTab(session) &&
+        (query()
+          ? matches(`${ws.threadTitle(session.id)} ${session.location.directory}`, query())
+          : !asleep(session)),
     ),
   )
+  const sleeping = createMemo(() =>
+    ws.sessions.list
+      .filter((session) => inTab(session) && asleep(session))
+      .sort((a, b) => ws.snoozedUntil(a.id)! - ws.snoozedUntil(b.id)!),
+  )
+  const [showSnoozed, setShowSnoozed] = createSignal(false)
   // Something in the other tab wants you: say so on its tab.
   const elsewhere = (kind: string) =>
     ws.sessions.list.filter((session) => ws.kind(session) === kind && ws.waiting().has(session.id)).length
@@ -46,10 +59,16 @@ export function Sidebar(props: {
     const sorted = [...visible()].sort((a, b) => b.time.updated - a.time.updated)
     const needs = sorted.filter((session) => ws.waiting().has(session.id))
     const working = sorted.filter((session) => !ws.waiting().has(session.id) && ws.busy(session.id))
-    const rest = sorted.filter((session) => !needs.includes(session) && !working.includes(session))
+    const pinned = sorted
+      .filter((session) => !needs.includes(session) && !working.includes(session) && ws.marks.pinned[session.id])
+      .sort((a, b) => ws.marks.pinned[a.id] - ws.marks.pinned[b.id])
+    const rest = sorted.filter(
+      (session) => !needs.includes(session) && !working.includes(session) && !pinned.includes(session),
+    )
     const groups: { key: string; label: string; title?: string; list: Session[]; alert?: boolean }[] = [
       { key: "needs", label: "Needs you", list: needs, alert: true },
       { key: "working", label: "Working", list: working },
+      { key: "pinned", label: "Pinned", list: pinned },
     ]
     if (ws.tab() === "code") {
       const byProject = new Map<string, Session[]>()
@@ -152,6 +171,28 @@ export function Sidebar(props: {
                 </section>
               )}
             </For>
+            <Show when={sleeping().length}>
+              <button class="archived-toggle" onClick={() => setShowSnoozed(!showSnoozed())}>
+                <Icon name={showSnoozed() ? "chevron" : "right"} size={11} />
+                Snoozed
+                <span class="count">{sleeping().length}</span>
+              </button>
+              <Show when={showSnoozed()}>
+                <For each={sleeping()}>
+                  {(session) => (
+                    <div class="row archived">
+                      <span class="row-text">
+                        <span class="row-title">{ws.threadTitle(session.id)}</span>
+                        <span class="row-where">until {until(ws.snoozedUntil(session.id)!)}</span>
+                      </span>
+                      <button class="ghost restore" title="Back in the list now" onClick={() => ws.snooze(session.id, undefined)}>
+                        Wake
+                      </button>
+                    </div>
+                  )}
+                </For>
+              </Show>
+            </Show>
             <Show when={ws.sessions.loaded}>
               <button class="archived-toggle" onClick={() => setShowArchived(!showArchived())}>
                 <Icon name={showArchived() ? "chevron" : "right"} size={11} />
@@ -258,7 +299,7 @@ function Row(props: {
       <span class="row-mark">
         <Show
           when={ws.busy(id()) || ws.waiting().has(id())}
-          fallback={<Icon name={ws.goals[id()] ? "flag" : kind()} size={14} />}
+          fallback={<Icon name={ws.marks.pinned[id()] ? "pin" : ws.goals[id()] ? "flag" : kind()} size={14} />}
         >
           <span class="pulse" classList={{ waiting: ws.waiting().has(id()) }} />
         </Show>
@@ -293,6 +334,10 @@ function Row(props: {
           align="right"
           title="More"
           items={[
+            ws.marks.pinned[id()] ? { id: "unpin", label: "Unpin" } : { id: "pin", label: "Pin to the top" },
+            { id: "snooze-hour", label: "Snooze for an hour" },
+            { id: "snooze-tomorrow", label: "Snooze until tomorrow", detail: "9 in the morning" },
+            { id: "snooze-week", label: "Snooze until next week", detail: "Monday, 9 in the morning" },
             { id: "rename", label: "Rename" },
             { id: "fork", label: "Duplicate" },
             { id: "reveal", label: "Show folder in Finder" },
@@ -300,6 +345,8 @@ function Row(props: {
             { id: "delete", label: "Delete…", danger: true },
           ]}
           onPick={(action) => {
+            if (action === "pin" || action === "unpin") ws.pin(id(), action === "pin")
+            if (action.startsWith("snooze-")) ws.snooze(id(), wakeAt(action.slice(7) as "hour" | "tomorrow" | "week"))
             if (action === "rename") props.onRename()
             if (action === "fork") void ws.fork(id())
             if (action === "reveal") void window.caimex.reveal(props.session.location.directory)
@@ -312,4 +359,21 @@ function Row(props: {
       </span>
     </div>
   )
+}
+
+// When a snooze ends.
+function wakeAt(choice: "hour" | "tomorrow" | "week") {
+  const at = new Date()
+  if (choice === "hour") return at.getTime() + 60 * 60 * 1000
+  at.setHours(9, 0, 0, 0)
+  if (choice === "tomorrow") at.setDate(at.getDate() + 1)
+  else at.setDate(at.getDate() + (((8 - at.getDay()) % 7) || 7))
+  return at.getTime()
+}
+
+function until(at: number) {
+  const when = new Date(at)
+  return when.toDateString() === new Date().toDateString()
+    ? when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+    : when.toLocaleDateString([], { weekday: "short", hour: "numeric" })
 }

@@ -19,6 +19,7 @@ import { registerAgents } from "./agents"
 import { ensurePlugins } from "./plugins"
 import { previewScheme, registerStudio, servePreview } from "./studio"
 import { activeTheme, registerThemes } from "./themes"
+import { registerSecrets } from "./secrets"
 
 // Set before ready so userData, the single-instance lock and the Dock label are this
 // app's own. Dev runs get a separate name so they never contend with an installed build.
@@ -125,6 +126,7 @@ ipcMain.handle("daemon:connect", () => {
 registerPlaces()
 registerStudio()
 registerAgents()
+registerSecrets()
 registerThemes({
   window: () => window,
   onAppearance: (appearance) => {

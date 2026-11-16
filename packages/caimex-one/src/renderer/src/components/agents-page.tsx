@@ -36,7 +36,9 @@ export function agentRows(ws: Workspace): AgentRow[] {
   const own = new Map(ws.ownAgents().map((agent) => [agent.id, agent]))
   return pickableRoles(ws.catalog().agents)
     .map((agent) => {
-      const threads = ws.sessions.list.filter((session) => (session.agent ?? "build") === agent.id)
+      const threads = ws.sessions.list.filter(
+        (session) => (session.agent ?? "build") === agent.id && !ws.isSide(session.id),
+      )
       const latest = threads.reduce<Session | undefined>(
         (best, session) => (!best || session.time.updated > best.time.updated ? session : best),
         undefined,

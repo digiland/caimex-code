@@ -267,6 +267,59 @@ const httpRequest: ToolSpec = {
 }
 
 // ---------------------------------------------------------------------------
+// ask_secret: when a task needs a key, token or password, ask for it without it ever
+// passing through the conversation. Caimex One shows a card with a password field while
+// this tool waits; the value goes straight into secrets.json (mode 600), where
+// http_request fills in {{secret:NAME}}. The model only ever learns the name.
+
+const SECRET_NAME = /^[A-Z][A-Z0-9_]{1,63}$/
+const declinedFile = (name: string) => join(configDir(), "secret-requests", `${name}.declined`)
+const hasSecret = (name: string) => {
+  try {
+    return typeof (JSON.parse(readFileSync(secretsFile(), "utf8")) as Record<string, unknown>)[name] === "string"
+  } catch {
+    return false
+  }
+}
+
+const askSecret: ToolSpec = {
+  description:
+    "Ask the person for a secret (an API key, token or password) through a secure card in the app, instead of asking them to paste it into the chat. It waits until they save it or decline. The value is never shown to you: use it as {{secret:NAME}} in http_request. Say first, in one line, what it is for. If a secret by that name is already saved, it returns at once.",
+  parameters: {
+    type: "object",
+    properties: {
+      name: { type: "string", description: 'UPPER_SNAKE_CASE, e.g. "JIRA_TOKEN"' },
+      purpose: { type: "string", description: "What it is for, in a few words the person will see on the card" },
+      where: { type: "string", description: "Where the person can find or create it (a URL or a place in a product), if you know" },
+      replace: { type: "boolean", description: "Ask again even though one is saved (it didn't work)" },
+    },
+    required: ["name", "purpose"],
+    additionalProperties: false,
+  },
+  execute: async (input) => {
+    const name = (str(input?.name) ?? "").trim()
+    if (!SECRET_NAME.test(name)) throw new Error('name must be UPPER_SNAKE_CASE, like "JIRA_TOKEN".')
+    if (hasSecret(name) && input?.replace !== true)
+      return `A secret named ${name} is already saved. Use it as {{secret:${name}}}.`
+    const { rmSync } = await import("node:fs")
+    rmSync(declinedFile(name), { force: true })
+    const wasThere = hasSecret(name)
+    const before = wasThere ? statSync(secretsFile()).mtimeMs : 0
+    const deadline = Date.now() + 15 * 60 * 1000
+    while (Date.now() < deadline) {
+      await new Promise((done) => setTimeout(done, 700))
+      if (existsSync(declinedFile(name))) {
+        rmSync(declinedFile(name), { force: true })
+        return `The person declined to give ${name}. Don't ask again in this task; carry on without it or explain what can't be done.`
+      }
+      if (hasSecret(name) && (!wasThere || statSync(secretsFile()).mtimeMs > before))
+        return `Saved. Use it as {{secret:${name}}} in http_request; you will never see the value.`
+    }
+    return `No answer after 15 minutes. Ask again later if it's still needed.`
+  },
+}
+
+// ---------------------------------------------------------------------------
 // notify: a macOS notification, so a long or scheduled task can say it's done.
 
 const notify: ToolSpec = {
@@ -351,6 +404,7 @@ const TOOLS: Record<string, ToolSpec> = {
   notify,
   save_skill: saveSkill,
   memory: memoryTool,
+  ask_secret: askSecret,
   ...visualTools,
 }
 

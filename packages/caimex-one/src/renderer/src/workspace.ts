@@ -153,6 +153,22 @@ export function createWorkspace(api: () => Api, reconnect: () => void) {
   }
   const fail = (error: unknown) => say(error instanceof Error ? error.message : String(error))
 
+  // Text put into a thread's composer from elsewhere: a quoted passage, or the message
+  // being edited after a rewind. `append` adds to what is there.
+  const [seed, setSeed] = createSignal<{ id: string; text: string; append: boolean; at: number }>()
+
+  // Pinned threads stay at the top; snoozed ones leave the list until their time comes.
+  // Both are this window's own arrangement, so they live here rather than in the service.
+  type Marks = { pinned: Record<string, number>; snoozed: Record<string, number> }
+  const [marks, setMarks] = createStore<Marks>(stored("one.marks", { pinned: {}, snoozed: {} }))
+  const saveMarks = () => store("one.marks", { pinned: { ...marks.pinned }, snoozed: { ...marks.snoozed } })
+  // Ticks once a minute so a snooze ends without anything else happening.
+  const [minute, setMinute] = createSignal(Date.now())
+  const snoozedUntil = (id: string) => {
+    const until = marks.snoozed[id]
+    return until && until > minute() ? until : undefined
+  }
+
   // ---- loading -------------------------------------------------------------------
   async function refreshSessions() {
     const list = await api()
@@ -455,7 +471,41 @@ export function createWorkspace(api: () => Api, reconnect: () => void) {
 
   // `later`: sent while the thread is working, hold it until the run has finished
   // instead of having it read at the next step.
+  // Side chats: a copy of a thread, kept out of the list and shown in the side panel,
+  // to ask about the work without disturbing it. One per thread, reused until closed.
+  const [sides, setSides] = createStore<Record<string, string>>(stored("one.sides", {}))
+  const saveSides = () => store("one.sides", { ...sides })
+  const [sideAt, setSideAt] = createSignal(0)
+  const isSide = (id: string) => Object.values(sides).includes(id)
+  async function openSide(parent: string, question?: string) {
+    try {
+      let side = sides[parent]
+      if (!side || !session(side)) {
+        const here = session(parent)
+        // An empty thread can't be copied; its side chat simply starts fresh in its folder.
+        const empty = !(conversations.state[parent]?.messages ?? []).length
+        const copy =
+          empty && here
+            ? await api().createSession({ directory: here.location.directory, model: here.model, agent: here.agent })
+            : await api().fork(parent)
+        setTitles(copy.id, `On the side: ${threadTitle(parent)}`)
+        side = copy.id
+        setSides(parent, side)
+        saveSides()
+        await refreshSessions()
+      }
+      const directory = session(side)?.location.directory
+      await conversations.load(side, { force: true, directory })
+      setSideAt(Date.now())
+      if (question?.trim()) await send(side, question.trim(), [])
+    } catch (error) {
+      fail(error)
+    }
+  }
+
   async function send(id: string, text: string, files: Attachment[], later = false) {
+    const aside = /^\/(?:btw|side)\s+([\s\S]+)/.exec(text.trim())
+    if (aside && !isSide(id)) return openSide(id, aside[1])
     try {
       const command = parseGoalCommand(text)
       if (command) return goalCommand(id, command)
@@ -538,6 +588,95 @@ export function createWorkspace(api: () => Api, reconnect: () => void) {
   const act = (work: Promise<unknown>) => work.then(() => refreshSessions()).catch(fail)
 
   const actions = {
+    seed,
+    sides,
+    sideAt,
+    isSide,
+    openSide,
+    // The side chat's last answer, carried into the thread's composer.
+    bringBack(parent: string) {
+      const side = sides[parent]
+      const messages = (side && conversations.state[side]?.messages) || []
+      const reply = [...messages]
+        .reverse()
+        .find((message) => isAssistant(message) && message.content.some((part) => part.type === "text" && part.text.trim()))
+      if (!reply || !isAssistant(reply)) return say("Nothing to bring back yet")
+      const text = reply.content
+        .map((part) => (part.type === "text" ? withoutMarkers(part.text) : ""))
+        .join("\n")
+        .trim()
+      setSeed({ id: parent, text: `From a side chat:\n\n${text}\n\n`, append: true, at: Date.now() })
+    },
+    async closeSide(parent: string) {
+      const side = sides[parent]
+      setSides(produce((all) => void delete all[parent]))
+      saveSides()
+      if (side) await api().archive(side, true).catch(() => {})
+      await refreshSessions()
+    },
+    seedComposer: (id: string, text: string, append = false) => setSeed({ id, text, append, at: Date.now() }),
+    // Edit from here: the message and everything after it go, its text comes back to the
+    // composer, and with `files` the agent's changes to disk since then are put back.
+    async editFrom(id: string, messageID: string, text: string, files: boolean) {
+      const here = session(id)
+      if (files && here) {
+        // Putting files back while another thread works in the same folder would pull
+        // the floor out from under it.
+        const sharing = sessions.list.some(
+          (other) => other.id !== id && other.location.directory === here.location.directory && busy(other.id),
+        )
+        if (sharing) return say("Another thread is working in this folder. Let it finish before putting files back.")
+      }
+      try {
+        if (busy(id)) {
+          pauseGoal(id, "Stopped")
+          await api().interrupt(id)
+        }
+        // A stop takes a moment to land; the service refuses to rewind a busy thread.
+        for (let attempt = 0; ; attempt++) {
+          try {
+            await api().stageRewind(id, messageID, files)
+            break
+          } catch (error) {
+            if (attempt >= 20 || !/busy/i.test(String(error instanceof Error ? error.message : error))) throw error
+            await new Promise((done) => setTimeout(done, 250))
+          }
+        }
+        await api().commitRewind(id)
+        await conversations.load(id, { force: true })
+        setSeed({ id, text, append: false, at: Date.now() })
+        say(files ? "Rewound the conversation and its file changes" : "Rewound. Edit the message and send it again")
+      } catch (error) {
+        fail(error)
+      }
+    },
+    marks,
+    snoozedUntil,
+    pin(id: string, on: boolean) {
+      if (on) setMarks("pinned", id, Date.now())
+      else setMarks("pinned", produce((pinned) => void delete pinned[id]))
+      saveMarks()
+    },
+    snooze(id: string, until: number | undefined) {
+      const title = threadTitle(id)
+      if (until) setMarks("snoozed", id, until)
+      else setMarks("snoozed", produce((snoozed) => void delete snoozed[id]))
+      saveMarks()
+      if (!until) return
+      if (selected() === id) select(NEW)
+      const when = new Date(until)
+      const sameDay = when.toDateString() === new Date().toDateString()
+      say(
+        `Snoozed “${title}” until ${sameDay ? when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : when.toLocaleDateString([], { weekday: "long", hour: "numeric" })}`,
+        {
+          label: "Undo",
+          run: () => {
+            setMarks("snoozed", produce((snoozed) => void delete snoozed[id]))
+            saveMarks()
+          },
+        },
+      )
+    },
     select,
     start,
     send,
@@ -778,6 +917,7 @@ export function createWorkspace(api: () => Api, reconnect: () => void) {
     })()
 
     const poll = setInterval(refreshPulse, 5000)
+    const ticker = setInterval(() => setMinute(Date.now()), 60_000)
     const list = setInterval(() => void refreshSessions(), 45_000)
     const onFocus = () => {
       void refreshSessions()
@@ -790,6 +930,7 @@ export function createWorkspace(api: () => Api, reconnect: () => void) {
     onCleanup(() => {
       abort.abort()
       clearInterval(poll)
+      clearInterval(ticker)
       clearInterval(list)
       window.removeEventListener("focus", onFocus)
       offOpen()

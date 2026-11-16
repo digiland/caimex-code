@@ -1,4 +1,4 @@
-import { createEffect, createResource, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js"
+import { createEffect, createResource, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js"
 import { createApi, type Agent, type Api, type Connection, type OwnAgent, type Session } from "./api"
 import { AgentEditorPage } from "./components/agents"
 import { AgentStage, nameOf } from "./components/agents-page"
@@ -23,6 +23,7 @@ const SHORTCUTS: [string, string][] = [
   ["⌘K", "Go to a thread, or run a command"],
   ["⌘1 – ⌘9", "Open the first nine threads in the list"],
   ["⌘F", "Find in this thread"],
+  ["⌘⇧M  ⌘⇧R  ⌘⇧A", "Pick the model, who does the work, or what it may do"],
   ["⌘B", "Show or hide the thread list"],
   ["⌘J", "Show or hide what it made, changes and files"],
   ["⌘L", "Connections, skills and memory"],
@@ -131,6 +132,8 @@ function Shell(props: { api: Api; reconnect: () => void }) {
   })
   createEffect(() => remember("one.sidebar", sidebarOpen()))
   createEffect(() => remember("one.panel", panelOpen()))
+  // A side chat opens in the side panel.
+  createEffect(on(ws.sideAt, (at) => at && setPanelOpen(true), { defer: true }))
 
   onMount(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -152,6 +155,16 @@ function Shell(props: { api: Api; reconnect: () => void }) {
       }
       if (!command) return
       const key = event.key.toLowerCase()
+      // ⌘⇧M, ⌘⇧R, ⌘⇧A open the composer's model, role and access pickers.
+      const picker = event.shiftKey && !event.altKey ? { m: "model", r: "role", a: "access" }[key] : undefined
+      if (picker) {
+        const found = [...document.querySelectorAll<HTMLElement>(`[data-ui=main] [data-picker=${picker}]`)].at(-1)
+        if (found) {
+          event.preventDefault()
+          found.click()
+        }
+        return
+      }
       if (key === "k") setPaletteOpen(!paletteOpen())
       else if (key === "n") ws.select(NEW)
       else if (key === "b") setSidebarOpen(!sidebarOpen())
@@ -289,6 +302,21 @@ function Shell(props: { api: Api; reconnect: () => void }) {
               focus={focus()}
               onEditImage={(path) => void openStudio(path)}
               onClose={() => setPanelOpen(false)}
+              sideThread={(copy) => (
+                <Thread
+                  ws={ws}
+                  session={copy}
+                  bare
+                  side
+                  panelOpen
+                  onTogglePanel={() => {}}
+                  onShowChanges={() => {}}
+                  onPreview={preview}
+                  onImages={() => void openStudio()}
+                  sidebarOpen
+                  onToggleSidebar={() => {}}
+                />
+              )}
             />
           )}
         </Show>

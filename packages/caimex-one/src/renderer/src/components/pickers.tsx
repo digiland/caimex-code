@@ -21,7 +21,7 @@ export function RolePicker(props: { ws: Workspace; value: string | undefined; on
     })),
   )
   return (
-    <Menu items={items()} onPick={props.onPick} side="up" title="Who does the work">
+    <Menu items={items()} onPick={props.onPick} side="up" title="Who does the work (⌘⇧R)" hook="role">
       <Icon name="person" size={14} />
       {roleLabel(props.value)}
       <Icon name="chevron" size={11} class="caret" />
@@ -46,9 +46,10 @@ export function ModelPicker(props: { ws: Workspace; value: ModelRef | undefined;
     <Menu
       items={items()}
       side="up"
+      hook="model"
       searchable
       placeholder="Find a model"
-      title="Model"
+      title="Model (⌘⇧M)"
       onPick={(id) => {
         const slash = id.indexOf("/")
         props.onPick({ providerID: id.slice(0, slash), id: id.slice(slash + 1) })
@@ -70,7 +71,8 @@ export function AccessPicker(props: { ws: Workspace; value: Access; onPick: (acc
     <Menu
       items={items()}
       side="up"
-      title="What it may do without asking"
+      title="What it may do without asking (⌘⇧A)"
+      hook="access"
       onPick={(id) => {
         const access = id as Access
         if (access !== "full" || props.value === "full") return props.onPick(access)

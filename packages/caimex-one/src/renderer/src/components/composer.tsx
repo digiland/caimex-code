@@ -48,8 +48,10 @@ export function Composer(props: {
   suggest?: Suggest
   chips: JSX.Element
   autofocus?: boolean
+  // False for a second composer on screen (a side chat): typing elsewhere goes to the main one.
+  grab?: boolean
   // Text placed in the box from outside (a starter, a retry).
-  seed?: { text: string; at: number }
+  seed?: { text: string; at: number; append?: boolean }
   // `later` is true for Cmd/Ctrl+Return: while the thread is working, hold the message
   // until it has finished instead of having it read at the next step.
   onSend: (text: string, files: Attachment[], later: boolean) => void | Promise<void>
@@ -141,8 +143,10 @@ export function Composer(props: {
       () => props.seed?.at,
       () => {
         if (!props.seed) return
-        put(props.seed.text)
+        const current = text().trimEnd()
+        put(props.seed.append && current ? `${current}\n\n${props.seed.text}` : props.seed.text)
         area.focus()
+        queueMicrotask(() => area.setSelectionRange(area.value.length, area.value.length))
       },
       { defer: true },
     ),
@@ -150,6 +154,7 @@ export function Composer(props: {
 
   // Typing anywhere lands in the box, the way a chat should behave.
   onMount(() => {
+    if (props.grab === false) return
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey || event.key.length !== 1) return
       const target = event.target as HTMLElement

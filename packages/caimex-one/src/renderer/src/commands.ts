@@ -53,6 +53,7 @@ export function createCommands(api: () => Api) {
         return [
           // Handled by the app itself (see goals.ts), ahead of the folder's own commands.
           { name: "goal", description: "Keep working toward something until it is done", template: "" },
+          { name: "btw", description: "Ask on the side, without interrupting this thread", template: "" },
           ...(await list(folder)),
         ]
           .filter((command) => command.name.startsWith(query.toLowerCase()))

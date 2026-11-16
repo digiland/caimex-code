@@ -97,6 +97,10 @@ export function Transcript(props: {
   home?: string
   base?: string
   onFork: (messageID: string) => void
+  // Edit from here: rewind to before this message and put its text back in the box;
+  // `files` puts the agent's file changes since then back too.
+  onEdit: (messageID: string, text: string, files: boolean) => void
+  canRestoreFiles: boolean
   onRetry: () => void
   turnChanges: (turnID: string) => Promise<DiffFile[]>
   onShowChanges: () => void
@@ -108,6 +112,18 @@ export function Transcript(props: {
   const keys = createMemo(() => blocks().map((block) => block.key))
   const byKey = createMemo(() => new Map(blocks().map((block) => [block.key, block])))
   const lastKey = () => keys().at(-1)
+  // Questions after which files changed and the service kept a snapshot of them (it
+  // does in git folders): only those offer to put files back when edited.
+  const touched = createMemo(() => {
+    const found = new Set<string>()
+    let wrote = false
+    for (const message of [...props.conversation.messages].reverse()) {
+      const snapshot = (message as { snapshot?: { start?: string; files?: string[] } }).snapshot
+      if (isAssistant(message)) wrote ||= !!snapshot?.start && !!snapshot.files?.length
+      if (isUser(message) && wrote) found.add(message.id)
+    }
+    return found
+  })
   // Only the latest turns are asked what they changed; a long history would mean a
   // request per turn just to open the thread.
   const recent = createMemo(
@@ -129,7 +145,13 @@ export function Transcript(props: {
             return (
               <Switch>
                 <Match when={block()?.kind === "user"}>
-                  <UserBubble message={(block() as Extract<Block, { kind: "user" }>).message} onFork={props.onFork} />
+                  <UserBubble
+                    message={(block() as Extract<Block, { kind: "user" }>).message}
+                    onFork={props.onFork}
+                    onEdit={props.onEdit}
+                    canRestoreFiles={props.canRestoreFiles && touched().has(key)}
+                    busy={props.busy}
+                  />
                 </Match>
                 <Match when={block()?.kind === "note"}>
                   <div class="note">{(block() as Extract<Block, { kind: "note" }>).text}</div>
@@ -175,7 +197,15 @@ export function Transcript(props: {
   )
 }
 
-function UserBubble(props: { message: UserMessage; onFork: (messageID: string) => void }) {
+type UserProps = {
+  message: UserMessage
+  onFork: (messageID: string) => void
+  onEdit: (messageID: string, text: string, files: boolean) => void
+  canRestoreFiles: boolean
+  busy: boolean
+}
+
+function UserBubble(props: UserProps) {
   const images = () =>
     ((props.message.files ?? []) as { uri?: string; data?: string; mime?: string; name?: string }[])
       .map((file) => file.uri ?? (file.data && file.mime ? `data:${file.mime};base64,${file.data}` : undefined))
@@ -190,14 +220,9 @@ function UserBubble(props: { message: UserMessage; onFork: (messageID: string) =
   )
 }
 
-function UserSaid(props: {
-  message: UserMessage
-  text: string
-  goal: boolean
-  images: string[]
-  onFork: (messageID: string) => void
-}) {
+function UserSaid(props: UserProps & { text: string; goal: boolean; images: string[] }) {
   const images = () => props.images
+  const [editing, setEditing] = createSignal(false)
   return (
     <div class="user">
       <Show when={images().length}>
@@ -218,9 +243,43 @@ function UserSaid(props: {
         <button class="ghost" title="Copy" onClick={() => void navigator.clipboard.writeText(props.text)}>
           <Icon name="copy" size={13} />
         </button>
-        <button class="ghost" title="Branch into a new thread from here" onClick={() => props.onFork(props.message.id)}>
-          Branch
-        </button>
+        <Show
+          when={!editing()}
+          fallback={
+            <span class="edit-choice">
+              <button class="ghost" onClick={() => props.onEdit(props.message.id, props.text, false)}>
+                Keep files
+              </button>
+              <Show when={props.canRestoreFiles}>
+                <button
+                  class="ghost"
+                  title="Also put back what it changed on disk after this message"
+                  onClick={() => props.onEdit(props.message.id, props.text, true)}
+                >
+                  Undo file changes too
+                </button>
+              </Show>
+              <button class="ghost" title="Never mind" onClick={() => setEditing(false)}>
+                <Icon name="close" size={12} />
+              </button>
+            </span>
+          }
+        >
+          <button
+            class="ghost"
+            title={
+              props.busy
+                ? "Stop, then edit this message and send it again"
+                : "Edit this message and send it again; what came after it goes"
+            }
+            onClick={() => (props.canRestoreFiles ? setEditing(true) : props.onEdit(props.message.id, props.text, false))}
+          >
+            Edit
+          </button>
+          <button class="ghost" title="Branch into a new thread from here" onClick={() => props.onFork(props.message.id)}>
+            Branch
+          </button>
+        </Show>
       </div>
     </div>
   )
@@ -257,6 +316,7 @@ function Reply(props: {
   const doing = () => {
     const running = tools().findLast((tool) => tool.state.status === "running" || tool.state.status === "pending")
     if (!running) return "Thinking"
+    if (running.name === "ask_secret") return "Waiting for you to save or decline above"
     return DOING[tierOf(running.name)]
   }
   const took = () => {
@@ -409,6 +469,7 @@ function summaryOf(part: ToolPart, home?: string, base?: string) {
   if (part.name === "memory" && text(input.text))
     return `${input.store === "user" ? "about you" : "notes"}: ${input.text}`
   if (part.name === "save_skill" && text(input.name)) return `skill: ${input.name}`
+  if (part.name === "ask_secret" && text(input.name)) return `${input.name}: ${text(input.purpose) ?? ""}`
   if (text(input.command)) return text(input.command)!.split("\n")[0]
   if (text(input.pattern)) return path ? `${input.pattern}  in ${tidyPath(path, home, base)}` : text(input.pattern)!
   if (path) return tidyPath(path, home, base)
@@ -442,11 +503,20 @@ function WorkRun(props: { parts: (ToolPart | ReasoningPart)[]; live: boolean; ho
   const failed = () => tools().filter((tool) => tool.state.status === "error").length
   const foldable = () => tools().length > 3 && prefs.steps === "all"
   // Settings → "Steps it shows".
-  const hidden = () => prefs.steps === "answer" || (prefs.steps === "problems" && !props.live && failed() === 0)
+  // A secret request is waiting on the person, so it always shows.
+  const asking = (part: ToolPart | ReasoningPart) =>
+    part.type === "tool" &&
+    part.name === "ask_secret" &&
+    (part.state.status === "running" || part.state.status === "pending")
+  const hidden = () =>
+    !props.parts.some(asking) &&
+    (prefs.steps === "answer" || (prefs.steps === "problems" && !props.live && failed() === 0))
   const shown = () =>
-    prefs.steps === "problems" && !props.live
-      ? props.parts.filter((part) => part.type === "tool" && part.state.status === "error")
-      : props.parts
+    prefs.steps === "answer"
+      ? props.parts.filter(asking)
+      : prefs.steps === "problems" && !props.live
+        ? props.parts.filter((part) => asking(part) || (part.type === "tool" && part.state.status === "error"))
+        : props.parts
 
   return (
     <Show
@@ -521,7 +591,91 @@ function Thought(props: { part: ReasoningPart }) {
 // Files worth looking at once a step has written them.
 const PREVIEWABLE = /\.(html?|svg|md|png|jpe?g|webp|gif|pdf)$/i
 
+// The secure card for ask_secret, while the tool waits for an answer.
+function SecretCard(props: { part: ToolPart }) {
+  const input = () => (props.part.state.input ?? {}) as { name?: string; purpose?: string; where?: string }
+  const [value, setValue] = createSignal("")
+  const [state, setState] = createSignal<"asking" | "saving" | "done" | "declined">("asking")
+  const [error, setError] = createSignal<string>()
+  async function save() {
+    if (!value() || !input().name) return
+    setState("saving")
+    try {
+      await window.caimex.secrets.save(input().name!, value())
+      setValue("")
+      setState("done")
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure))
+      setState("asking")
+    }
+  }
+  return (
+    <div class="ask secret-card">
+      <div class="ask-title">
+        <Icon name="shield" size={14} />
+        {input().purpose || "A secret is needed"}
+      </div>
+      <p class="secret-why">
+        It is saved on this Mac as <code>{input().name}</code> and never shown to the model or kept in the
+        conversation.
+        <Show when={input().where}>
+          {" "}
+          Find it at {input().where}.
+        </Show>
+      </p>
+      <Show when={state() === "asking" || state() === "saving"} fallback={<p class="secret-why">{state() === "done" ? "Saved." : "Declined."}</p>}>
+        <form
+          class="secret-row"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void save()
+          }}
+        >
+          <input
+            class="field"
+            type="password"
+            autocomplete="off"
+            spellcheck={false}
+            placeholder={input().name}
+            value={value()}
+            onInput={(event) => setValue(event.currentTarget.value)}
+          />
+          <button class="button primary" type="submit" disabled={!value() || state() === "saving"}>
+            Save securely
+          </button>
+          <button
+            class="button quiet"
+            type="button"
+            onClick={() => {
+              setState("declined")
+              void window.caimex.secrets.decline(input().name ?? "")
+            }}
+          >
+            Decline
+          </button>
+        </form>
+      </Show>
+      <Show when={error()}>
+        <p class="lib-error">{error()}</p>
+      </Show>
+    </div>
+  )
+}
+
 function ToolLine(props: { part: ToolPart; home?: string; base?: string }) {
+  if (props.part.name === "ask_secret")
+    return (
+      <Show
+        when={props.part.state.status === "running" || props.part.state.status === "pending"}
+        fallback={<PlainToolLine {...props} />}
+      >
+        <SecretCard part={props.part} />
+      </Show>
+    )
+  return <PlainToolLine {...props} />
+}
+
+function PlainToolLine(props: { part: ToolPart; home?: string; base?: string }) {
   const preview = useContext(PreviewContext)
   const [open, setOpen] = createSignal(false)
   // A design, image or document this step wrote, as an absolute path.

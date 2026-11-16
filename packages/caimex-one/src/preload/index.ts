@@ -24,6 +24,10 @@ contextBridge.exposeInMainWorld("caimex", {
       return () => void ipcRenderer.removeListener("themes:changed", wrapped)
     },
   },
+  secrets: {
+    save: (name: string, value: string) => ipcRenderer.invoke("secrets:save", name, value),
+    decline: (name: string) => ipcRenderer.invoke("secrets:decline", name),
+  },
   avatars: {
     save: (input: { id: string; data: string; mime: string }) => ipcRenderer.invoke("avatars:save", input),
     remove: (id: string) => ipcRenderer.invoke("avatars:remove", id),

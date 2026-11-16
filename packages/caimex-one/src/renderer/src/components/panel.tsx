@@ -5,7 +5,7 @@ import { Icon } from "../icons"
 import type { Workspace } from "../workspace"
 import { Made } from "./made"
 
-type Tab = "made" | "changes" | "files"
+type Tab = "made" | "changes" | "files" | "side"
 
 // What the thread has touched on disk, and what's in its folder. Closed by default: it
 // opens when the person wants to check the work, not before.
@@ -17,7 +17,13 @@ export function Panel(props: {
   focus?: { path: string; at: number }
   onEditImage: (path: string) => void
   onClose: () => void
+  // The thread's side chat, drawn by the app (it owns the Thread view).
+  sideThread: (session: Session) => import("solid-js").JSX.Element
 }) {
+  const side = () => {
+    const id = props.ws.sides[props.session.id]
+    return id ? props.ws.sessions.list.find((item) => item.id === id) : undefined
+  }
   const isCode = () => props.ws.kind(props.session) === "code"
   const [tab, setTab] = createSignal<Tab>(isCode() ? "changes" : "made")
   createEffect(
@@ -27,6 +33,16 @@ export function Panel(props: {
       { defer: true },
     ),
   )
+  // Show a side chat as soon as one is asked for, including when asking is what opened
+  // this panel and the copy reaches the list a moment later.
+  let shownSide = Date.now() - 5000
+  createEffect(() => {
+    const at = props.ws.sideAt()
+    if (at > shownSide && side()) {
+      shownSide = at
+      setTab("side")
+    }
+  })
   const focusPath = () => {
     const path = props.focus?.path
     if (!path) return undefined
@@ -88,6 +104,11 @@ export function Panel(props: {
           <button role="tab" aria-selected={tab() === "files"} onClick={() => setTab("files")}>
             Files
           </button>
+          <Show when={side()}>
+            <button role="tab" aria-selected={tab() === "side"} onClick={() => setTab("side")}>
+              Side chat
+            </button>
+          </Show>
         </div>
         <span class="spacer" />
         <button
@@ -103,6 +124,33 @@ export function Panel(props: {
       </header>
       <div class="panel-body">
         <Switch>
+          <Match when={tab() === "side" && side()}>
+            {(copy) => (
+              <div class="side-chat">
+                <div class="side-chat-bar">
+                  <span class="side-chat-note">A copy of this thread. The thread itself carries on undisturbed.</span>
+                  <button
+                    class="button quiet"
+                    title="Put its last answer in the thread's message box"
+                    onClick={() => props.ws.bringBack(props.session.id)}
+                  >
+                    Bring back
+                  </button>
+                  <button
+                    class="ghost"
+                    title="Close the side chat"
+                    onClick={() => {
+                      setTab(isCode() ? "changes" : "made")
+                      void props.ws.closeSide(props.session.id)
+                    }}
+                  >
+                    <Icon name="close" size={13} />
+                  </button>
+                </div>
+                {props.sideThread(copy())}
+              </div>
+            )}
+          </Match>
           <Match when={tab() === "made"}>
             <Made
               api={props.api}

@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, type JSX } from "solid-js"
 import { matches } from "../format"
+import { Portal } from "solid-js/web"
 import { Icon } from "../icons"
 
 export type MenuItem = {
@@ -27,12 +28,38 @@ export function Menu(props: {
   side?: "up" | "down"
   align?: "left" | "right"
   disabled?: boolean
+  // A name for keyboard shortcuts to find this picker by (app.tsx).
+  hook?: string
 }) {
   const [open, setOpen] = createSignal(false)
   const [query, setQuery] = createSignal("")
   const [cursor, setCursor] = createSignal(0)
   let root!: HTMLDivElement
+  let button!: HTMLButtonElement
+  let pop: HTMLDivElement | undefined
   let input: HTMLInputElement | undefined
+  // The list is drawn at the top of the window, not inside the button's own box, so a
+  // scrolling list or a narrow column can't cut it off. It opens on the side asked for,
+  // flips when there isn't room, and is kept inside the window.
+  const [place, setPlace] = createSignal<{ left: number; top: number; maxHeight: number }>()
+  function position() {
+    if (!pop) return
+    const anchor = button.getBoundingClientRect()
+    const width = pop.offsetWidth
+    const height = pop.offsetHeight
+    const margin = 8
+    const gap = 6
+    const below = window.innerHeight - anchor.bottom - gap - margin
+    const above = anchor.top - gap - margin
+    const wantUp = (props.side ?? "down") === "up"
+    const up = wantUp ? above >= Math.min(height, 200) || above > below : below < Math.min(height, 200) && above > below
+    const room = up ? above : below
+    const shown = Math.min(height, room)
+    let left = props.align === "right" ? anchor.right - width : anchor.left
+    left = Math.max(margin, Math.min(left, window.innerWidth - width - margin))
+    const top = up ? anchor.top - gap - shown : anchor.bottom + gap
+    setPlace({ left, top, maxHeight: room })
+  }
 
   const shown = createMemo(() =>
     query() ? props.items.filter((item) => matches(`${item.label} ${item.detail ?? ""}`, query())) : props.items,
@@ -48,7 +75,23 @@ export function Menu(props: {
   }
 
   createEffect(() => {
-    if (!open()) return
+    if (!open()) return setPlace(undefined)
+    // Once the list is drawn (not on the next frame: a window in the background gets none).
+    queueMicrotask(position)
+    const reposition = () => position()
+    window.addEventListener("resize", reposition)
+    // A scroll anywhere would leave the list floating away from its button.
+    const scrolled = (event: Event) => {
+      if (pop && pop.contains(event.target as Node)) return
+      close()
+    }
+    window.addEventListener("scroll", scrolled, true)
+    document.addEventListener("keydown", onKey, true)
+    onCleanup(() => {
+      window.removeEventListener("resize", reposition)
+      window.removeEventListener("scroll", scrolled, true)
+      document.removeEventListener("keydown", onKey, true)
+    })
     setCursor(
       Math.max(
         0,
@@ -57,7 +100,8 @@ export function Menu(props: {
     )
     queueMicrotask(() => input?.focus())
     const outside = (event: MouseEvent) => {
-      if (!root.contains(event.target as Node)) close()
+      const target = event.target as Node
+      if (!root.contains(target) && !pop?.contains(target)) close()
     }
     document.addEventListener("mousedown", outside)
     onCleanup(() => document.removeEventListener("mousedown", outside))
@@ -67,7 +111,9 @@ export function Menu(props: {
     if (!open()) return
     if (event.key === "Escape") {
       event.stopPropagation()
+      event.preventDefault()
       close()
+      button.focus()
     } else if (event.key === "ArrowDown") {
       event.preventDefault()
       setCursor((cursor() + 1) % Math.max(1, shown().length))
@@ -81,9 +127,11 @@ export function Menu(props: {
   }
 
   return (
-    <div class="menu" ref={root} onKeyDown={onKey}>
+    <div class="menu" ref={root}>
       <button
+        ref={button}
         class={props.class ?? "chip"}
+        data-picker={props.hook}
         title={props.title}
         disabled={props.disabled}
         aria-haspopup="listbox"
@@ -93,7 +141,17 @@ export function Menu(props: {
         {props.children}
       </button>
       <Show when={open()}>
-        <div class={`popover ${props.side ?? "down"} ${props.align ?? "left"}`} role="listbox">
+        <Portal>
+        <div
+          ref={pop}
+          class="popover floating"
+          role="listbox"
+          style={
+            place()
+              ? { left: `${place()!.left}px`, top: `${place()!.top}px`, "max-height": `${place()!.maxHeight}px` }
+              : { left: "-9999px", top: "0px" }
+          }
+        >
           <Show when={props.searchable}>
             <input
               ref={input}
@@ -142,6 +200,7 @@ export function Menu(props: {
             </Show>
           </div>
         </div>
+        </Portal>
       </Show>
     </div>
   )

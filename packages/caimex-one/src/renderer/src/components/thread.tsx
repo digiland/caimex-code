@@ -25,6 +25,8 @@ export function Thread(props: {
   // Inside the Agents page: the page shows the agent and its header, and the agent is
   // fixed, so the thread's own header and role picker step aside.
   bare?: boolean
+  // Shown in the side panel as a side chat: compact, and leaves the keys to the main thread.
+  side?: boolean
   onToggleSidebar: () => void
   sidebarOpen: boolean
 }) {
@@ -37,6 +39,34 @@ export function Thread(props: {
   const [renaming, setRenaming] = createSignal(false)
   const [voice, setVoice] = createSignal(false)
   const [finding, setFinding] = createSignal(false)
+  // A passage selected in a reply, and where to offer quoting it.
+  const [quote, setQuote] = createSignal<{ text: string; x: number; y: number }>()
+  const pickQuote = () => {
+    const selection = window.getSelection()
+    const text = selection?.toString().trim() ?? ""
+    if (!selection || !text || selection.rangeCount === 0) return setQuote(undefined)
+    const range = selection.getRangeAt(0)
+    const inReply = (range.commonAncestorContainer as Element).parentElement?.closest?.(".reply, .user") ??
+      (range.commonAncestorContainer as Element).closest?.(".reply, .user")
+    if (!inReply || !scroller.contains(inReply)) return setQuote(undefined)
+    const box = range.getBoundingClientRect()
+    const frame = scroller.parentElement!.getBoundingClientRect()
+    // Kept on screen even when the selection runs past the top of the view.
+    const x = Math.min(Math.max(box.left + box.width / 2 - frame.left, 90), frame.width - 90)
+    const y = Math.max(box.top - frame.top, 92)
+    setQuote({ text: text.slice(0, 4000), x, y })
+  }
+  const useQuote = () => {
+    const picked = quote()
+    if (!picked) return
+    const quoted = picked.text
+      .split("\n")
+      .map((line) => `> ${line}`)
+      .join("\n")
+    ws.seedComposer(id(), `${quoted}\n\n`, true)
+    window.getSelection()?.removeAllRanges()
+    setQuote(undefined)
+  }
   // Voice belongs to the thread it was opened in.
   createEffect(
     on(
@@ -49,6 +79,7 @@ export function Thread(props: {
     ),
   )
   onMount(() => {
+    if (props.side) return
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "v") {
         event.preventDefault()
@@ -90,7 +121,7 @@ export function Thread(props: {
   }
 
   return (
-    <div class="thread">
+    <div class="thread" classList={{ "side-thread": props.side }}>
       <header class="thread-head drag" data-ui="thread-header" classList={{ hidden: props.bare }}>
         <Show when={!props.sidebarOpen}>
           <button class="ghost nodrag" title="Show threads (⌘B)" onClick={props.onToggleSidebar}>
@@ -187,10 +218,26 @@ export function Thread(props: {
           onClose={() => setFinding(false)}
         />
       </Show>
+      <Show when={quote()}>
+        {(picked) => (
+          <button
+            class="quote-button"
+            style={{ left: `${picked().x}px`, top: `${picked().y}px` }}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={useQuote}
+          >
+            <Icon name="chat" size={13} />
+            Quote in reply
+          </button>
+        )}
+      </Show>
       <div
         class="scroller"
         ref={scroller}
+        onMouseUp={() => setTimeout(pickQuote)}
+        onKeyUp={(event) => event.shiftKey && pickQuote()}
         onScroll={() => {
+          setQuote(undefined)
           pinned = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80
         }}
       >
@@ -223,6 +270,8 @@ export function Thread(props: {
                 home={home()}
                 base={props.session.location.directory}
                 onFork={(messageID) => void ws.fork(id(), messageID)}
+                onEdit={(messageID, text, files) => void ws.editFrom(id(), messageID, text, files)}
+                canRestoreFiles
                 onRetry={() => ws.retry(id())}
                 turnChanges={(turnID) => ws.turnChanges(id(), turnID)}
                 onShowChanges={props.onShowChanges}
@@ -320,6 +369,9 @@ export function Thread(props: {
           </Show>
           <Composer
             draftKey={id()}
+            seed={ws.seed()?.id === id() ? ws.seed() : undefined}
+            grab={!props.side}
+            autofocus={!props.side}
             busy={busy()}
             placeholder={busy() ? "Add something while it works" : "Reply, or ask for the next thing"}
             suggest={ws.suggest(() => props.session.location.directory)}

@@ -25,6 +25,10 @@ declare global {
         remove(id: string): Promise<void>
         onChange(listener: (state: ThemeState) => void): () => void
       }
+      secrets: {
+        save(name: string, value: string): Promise<void>
+        decline(name: string): Promise<void>
+      }
       avatars: {
         save(input: { id: string; data: string; mime: string }): Promise<string>
         remove(id: string): Promise<void>
@@ -664,9 +668,9 @@ export function createApi(connection: Extract<Connection, { ok: true }>) {
 
     // Rewind: stage marks the point (keeping that message), commit drops everything after
     // it, clear abandons a staged rewind.
-    stageRewind: async (sessionID: string, messageID: string) =>
-      ((await post(`/api/session/${sessionID}/revert/stage`, { messageID, files: false })) as { data: RevertState })
-        .data,
+    // With `files`, what the agent changed on disk after that point is put back too.
+    stageRewind: async (sessionID: string, messageID: string, files = false) =>
+      ((await post(`/api/session/${sessionID}/revert/stage`, { messageID, files })) as { data: RevertState }).data,
     commitRewind: (sessionID: string) => send(`/api/session/${sessionID}/revert/commit`),
     // Clearing a rewind is deleting the staged revert, not a command of its own.
     clearRewind: (sessionID: string) => remove(`/api/session/${sessionID}/revert`),

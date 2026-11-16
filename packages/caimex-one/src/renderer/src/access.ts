@@ -26,6 +26,8 @@ const RULES: Record<Access, PermissionRule[]> = {
     // Showing a visual or changing the app's colours touches nothing of theirs.
     { action: "show_visual", resource: "*", effect: "allow" },
     { action: "app_theme", resource: "*", effect: "allow" },
+    // Asking for a key through the secure card is safer than having it pasted in.
+    { action: "ask_secret", resource: "*", effect: "allow" },
   ],
   standard: [],
   full: [{ action: "*", resource: "*", effect: "allow" }],
