@@ -5,6 +5,7 @@ import { extname, join, resolve } from "node:path"
 import { promisify } from "node:util"
 import type { Plugin } from "@opencode/plugin"
 import { extractText, getDocumentProxy } from "unpdf"
+import { memoryTool } from "./memory"
 
 // Tools the work modes add. 2.x lets a plugin add tools but not raise permission prompts,
 // so each tool is safe on its own terms: reading and notifying only read or notify, and
@@ -348,6 +349,7 @@ const TOOLS: Record<string, ToolSpec> = {
   http_request: httpRequest,
   notify,
   save_skill: saveSkill,
+  memory: memoryTool,
 }
 
 export async function registerTools(ctx: Plugin.Context) {

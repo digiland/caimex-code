@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { Plugin } from "@opencode/plugin"
+import { registerMemory } from "./memory"
 import { learnedSkillsDir, registerTools } from "./tools"
 
 // Work modes for Caimex Desktop: four agents (Research, Analyst, Writer, Ops), the
@@ -13,7 +14,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 
 // Where each mode may write without asking. Paths are relative to the session's folder,
 // and `*` spans subfolders. Anything else is asked about, never silently allowed.
-const OUTPUTS = ["reports/*", "drafts/*", "analysis/*", "notes/*"]
+const OUTPUTS = ["reports/*", "drafts/*", "analysis/*", "notes/*", "designs/*", "images/*"]
 
 type Rule = { action: string; resource: string; effect: "allow" | "deny" | "ask" }
 
@@ -257,5 +258,6 @@ export default Plugin.define({
         editor.add({ id: `caimex-work/learned/${skill.name}`, ...skill } as never)
     })
     await registerTools(ctx)
+    await registerMemory(ctx)
   },
 })
