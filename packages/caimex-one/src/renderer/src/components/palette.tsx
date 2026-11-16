@@ -38,7 +38,7 @@ export function Palette(props: {
       { id: "new", label: "New thread", icon: "plus", group: "Do", run: () => ws.select(NEW) },
       { id: "settings", label: "Settings", icon: "gear", group: "Do", run: props.onSettings },
       { id: "shortcuts", label: "Keyboard shortcuts", icon: "search", group: "Do", run: props.onShortcuts },
-      { id: "library", label: "Skills, memory and tools", icon: "spark", group: "Do", run: props.onLibrary },
+      { id: "library", label: "Connections, skills and memory", icon: "spark", group: "Do", run: props.onLibrary },
     ]
     for (const [theme, label] of [
       ["light", "Use light appearance"],

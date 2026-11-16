@@ -1,5 +1,6 @@
 import { createEffect, createResource, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js"
 import { createApi, type Agent, type Api, type Connection, type OwnAgent, type Session } from "./api"
+import { AgentEditorPage } from "./components/agents"
 import { AgentStage, nameOf } from "./components/agents-page"
 import { Composer } from "./components/composer"
 import { AccessPicker, ModelPicker } from "./components/pickers"
@@ -22,7 +23,7 @@ const SHORTCUTS: [string, string][] = [
   ["⌘K", "Go to a thread, or run a command"],
   ["⌘B", "Show or hide the thread list"],
   ["⌘J", "Show or hide what it made, changes and files"],
-  ["⌘L", "Agents, connections, skills and memory"],
+  ["⌘L", "Connections, skills and memory"],
   ["⌘⇧V", "Voice: talk, or a live call"],
   ["⌘,", "Settings"],
   ["⌘/", "This list"],
@@ -98,8 +99,12 @@ function Shell(props: { api: Api; reconnect: () => void }) {
   const [libraryOpen, setLibraryOpenSignal] = createSignal(false)
   const [libraryTab, setLibraryTab] = createSignal<LibraryTab>()
   const [agentEdit, setAgentEdit] = createSignal<{ agent?: OwnAgent; base?: Agent }>()
+  // Agents are made and changed on the Agents page, never in a dialog.
+  const editAgent = (start: { agent?: OwnAgent; base?: Agent }) => {
+    ws.setTab("agents")
+    setAgentEdit(start)
+  }
   const setLibraryOpen = (open: boolean, tab?: LibraryTab) => {
-    if (!open) setAgentEdit(undefined)
     setLibraryTab(tab)
     setLibraryOpenSignal(open)
   }
@@ -165,7 +170,8 @@ function Shell(props: { api: Api; reconnect: () => void }) {
             ws={ws}
             onSettings={() => setSettingsOpen(true)}
             onPalette={() => setPaletteOpen(true)}
-            onLibrary={(tab) => setLibraryOpen(true, tab)}
+            onLibrary={() => setLibraryOpen(true)}
+            onNewAgent={() => editAgent({})}
             onDelete={setDeleting}
           />
         </Show>
@@ -188,7 +194,8 @@ function Shell(props: { api: Api; reconnect: () => void }) {
                       <Home
                         ws={ws}
                         onImages={() => void openStudio()}
-                        onAgents={() => setLibraryOpen(true, "agents")}
+                        onAgents={() => editAgent({})}
+                        onConnections={() => setLibraryOpen(true, "connections")}
                       />
                     </>
                   }
@@ -210,44 +217,56 @@ function Shell(props: { api: Api; reconnect: () => void }) {
               </>
             }
           >
-            <AgentStage
-              ws={ws}
-              onNew={() => setLibraryOpen(true, "agents")}
-              onEdit={(agent, base) => {
-                setAgentEdit({ agent, base })
-                setLibraryOpen(true, "agents")
-              }}
-              starter={() => (
-                <Composer
-                  draftKey={`agent-${ws.agentFocus()}`}
-                  busy={ws.starting()}
-                  placeholder={`Message ${nameOf(ws.agentFocus() ?? "build")}`}
-                  suggest={ws.suggest(() => ws.places()?.chat)}
-                  onSend={(text, files) => ws.start(text, files)}
-                  onStop={() => {}}
-                  chips={
-                    <>
-                      <ModelPicker ws={ws} value={ws.newModel()} onPick={ws.preferModel} />
-                      <AccessPicker ws={ws} value={ws.access()} onPick={ws.setAccess} />
-                    </>
-                  }
+            <Show when={agentEdit()}>
+              {(start) => (
+                <AgentEditorPage
+                  models={ws.catalog().models}
+                  start={start()}
+                  onDone={(id) => {
+                    setAgentEdit(undefined)
+                    ws.refreshCatalog()
+                    if (id) ws.focusAgent(id)
+                  }}
                 />
               )}
-              conversation={(session) => (
-                <Thread
-                  ws={ws}
-                  session={session}
-                  bare
-                  panelOpen={panelOpen()}
-                  onTogglePanel={() => setPanelOpen(!panelOpen())}
-                  onShowChanges={() => setPanelOpen(true)}
-                  onPreview={preview}
-                  onImages={() => void openStudio()}
-                  sidebarOpen={sidebarOpen()}
-                  onToggleSidebar={() => setSidebarOpen(true)}
-                />
-              )}
-            />
+            </Show>
+            <Show when={!agentEdit()}>
+              <AgentStage
+                ws={ws}
+                onNew={() => editAgent({})}
+                onEdit={(agent, base) => editAgent({ agent, base })}
+                starter={() => (
+                  <Composer
+                    draftKey={`agent-${ws.agentFocus()}`}
+                    busy={ws.starting()}
+                    placeholder={`Message ${nameOf(ws.agentFocus() ?? "build")}`}
+                    suggest={ws.suggest(() => ws.places()?.chat)}
+                    onSend={(text, files) => ws.start(text, files)}
+                    onStop={() => {}}
+                    chips={
+                      <>
+                        <ModelPicker ws={ws} value={ws.newModel()} onPick={ws.preferModel} />
+                        <AccessPicker ws={ws} value={ws.access()} onPick={ws.setAccess} />
+                      </>
+                    }
+                  />
+                )}
+                conversation={(session) => (
+                  <Thread
+                    ws={ws}
+                    session={session}
+                    bare
+                    panelOpen={panelOpen()}
+                    onTogglePanel={() => setPanelOpen(!panelOpen())}
+                    onShowChanges={() => setPanelOpen(true)}
+                    onPreview={preview}
+                    onImages={() => void openStudio()}
+                    sidebarOpen={sidebarOpen()}
+                    onToggleSidebar={() => setSidebarOpen(true)}
+                  />
+                )}
+              />
+            </Show>
           </Show>
         </main>
         <Show when={panelOpen() && ws.current()}>
@@ -299,6 +318,10 @@ function Shell(props: { api: Api; reconnect: () => void }) {
           onClose={() => setSettingsOpen(false)}
           onLibrary={(tab) => {
             setSettingsOpen(false)
+            if (tab === "agents") {
+              ws.setTab("agents")
+              return ws.focusAgent(ws.agentFocus() ?? "build")
+            }
             setLibraryOpen(true, tab)
           }}
         />
@@ -324,9 +347,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
           home={ws.places()?.home}
           models={ws.catalog().models}
           start={libraryTab()}
-          edit={agentEdit()}
           onChanged={() => ws.refreshCatalog()}
-          onTalk={(agent) => ws.talkTo(agent)}
           onClose={() => setLibraryOpen(false)}
         />
       </Show>

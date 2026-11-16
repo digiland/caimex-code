@@ -155,7 +155,6 @@ export function Made(props: {
                               src={previewURL(`${props.directory}/${path}`)}
                               sandbox="allow-scripts"
                               tabindex="-1"
-                              loading="lazy"
                               title={path}
                             />
                           </span>

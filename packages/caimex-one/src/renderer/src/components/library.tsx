@@ -1,17 +1,15 @@
 import { createMemo, createResource, createSignal, For, Match, Show, Switch } from "solid-js"
-import type { Agent, Api, Model, OwnAgent, Skill } from "../api"
-import { Agents } from "./agents"
+import type { Api, Model, Skill } from "../api"
 import { Connections } from "./connections"
 import { matches, tidyPath } from "../format"
 import { Icon } from "../icons"
 
-export type LibraryTab = "agents" | "connections" | "skills" | "memory"
+export type LibraryTab = "connections" | "skills" | "memory"
 
 // What the assistant knows how to do, what it remembers, and what it can reach. All
 // three grow on their own (it saves skills and memories as it works), so this is where
 // the person sees that and corrects it.
 const TABS: [LibraryTab, string][] = [
-  ["agents", "Agents"],
   ["connections", "Connections"],
   ["skills", "Skills"],
   ["memory", "Memory"],
@@ -23,12 +21,10 @@ export function Library(props: {
   home?: string
   models: Model[]
   start?: LibraryTab
-  edit?: { agent?: OwnAgent; base?: Agent }
   onChanged: () => void
-  onTalk: (agent: string) => void
   onClose: () => void
 }) {
-  const [tab, setTab] = createSignal<LibraryTab>(props.start ?? "agents")
+  const [tab, setTab] = createSignal<LibraryTab>(props.start ?? "connections")
   return (
     <div class="overlay" onMouseDown={props.onClose}>
       <div
@@ -57,17 +53,6 @@ export function Library(props: {
             </Match>
             <Match when={tab() === "memory"}>
               <Memory />
-            </Match>
-            <Match when={tab() === "agents"}>
-              <Agents
-                models={props.models}
-                edit={props.edit}
-                onSaved={props.onChanged}
-                onTalk={(agent) => {
-                  props.onClose()
-                  props.onTalk(agent)
-                }}
-              />
             </Match>
             <Match when={tab() === "connections"}>
               <Connections api={props.api} directory={props.directory} onChanged={props.onChanged} />

@@ -39,7 +39,7 @@ function greeting() {
   return "Evening. What do you need?"
 }
 
-export function Home(props: { ws: Workspace; onImages: () => void; onAgents: () => void }) {
+export function Home(props: { ws: Workspace; onImages: () => void; onAgents: () => void; onConnections: () => void }) {
   const ws = props.ws
   const [seed, setSeed] = createSignal<{ text: string; at: number }>()
   const code = () => ws.tab() === "code"
@@ -103,11 +103,22 @@ export function Home(props: { ws: Workspace; onImages: () => void; onAgents: () 
           }
         />
         <Show when={ws.signedIn() === false}>
-          <div class="banner">
-            <span>Sign in to Caimex to use its models.</span>
-            <button class="button primary" onClick={() => void ws.signIn()}>
-              Sign in
-            </button>
+          <div class="welcome">
+            <div class="welcome-text">
+              <h2>Sign in to start</h2>
+              <p>
+                Caimex One works through your Caimex account: its models, web search and voice. Your chats, files and
+                agents stay on this Mac.
+              </p>
+            </div>
+            <div class="welcome-actions">
+              <button class="button primary" onClick={() => void ws.signIn()}>
+                Sign in to Caimex
+              </button>
+              <button class="button quiet" onClick={props.onConnections}>
+                Use another account
+              </button>
+            </div>
           </div>
         </Show>
         <Show when={!code() && ws.ownAgents().length}>

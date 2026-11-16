@@ -33,13 +33,15 @@ export function ModelPicker(props: { ws: Workspace; value: ModelRef | undefined;
   const items = createMemo<MenuItem[]>(() =>
     props.ws.catalog().models.map((model) => ({
       id: `${model.providerID}/${model.id}`,
-      label: model.name,
+      label: model.name.split("/").at(-1)!,
+      detail: model.name.includes("/") ? model.name : undefined,
       group: PROVIDERS[model.providerID] ?? model.providerID,
       aside: contextLabel(model),
       checked: model.id === props.value?.id && model.providerID === props.value?.providerID,
     })),
   )
-  const label = () => props.ws.modelOf(props.value)?.name ?? props.value?.id ?? "Default model"
+  // Gateway names carry their route ("Caimex2/deepseek-ai/DeepSeek-V4"); the last part is the model.
+  const label = () => (props.ws.modelOf(props.value)?.name ?? props.value?.id ?? "Default model").split("/").at(-1)!
   return (
     <Menu
       items={items()}

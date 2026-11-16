@@ -164,7 +164,7 @@ export function AgentStage(props: {
                       ? "Working…"
                       : open()
                         ? ws.threadTitle(open()!.id)
-                        : (current().agent.description ?? roleHint(current().agent))}
+                        : roleHint(current().agent)}
                   </span>
                 </span>
               </button>
@@ -200,7 +200,7 @@ function AgentIntro(props: { row: AgentRow; composer: JSX.Element }) {
     <div class="agent-intro">
       <Avatar id={props.row.agent.id} color={props.row.color} size={72} />
       <h2>{displayName(props.row.agent.id)}</h2>
-      <p>{props.row.agent.description ?? roleHint(props.row.agent)}</p>
+      <p>{roleHint(props.row.agent)}</p>
       <div class="agent-intro-composer">{props.composer}</div>
     </div>
   )
@@ -258,7 +258,7 @@ function Profile(props: {
       <div class="profile-top">
         <Avatar id={id()} color={props.row.color} size={84} />
         <h2>{displayName(id())}</h2>
-        <p>{props.row.agent.description ?? roleHint(props.row.agent)}</p>
+        <p>{roleHint(props.row.agent)}</p>
         <Show
           when={own()}
           fallback={

@@ -3,6 +3,7 @@ import { ACCESS, accessOf, rulesFor, type Access } from "../access"
 import type { Agent, Model, OwnAgent } from "../api"
 import { roleLabel } from "../threads"
 import { Icon } from "../icons"
+import { withoutReach } from "../avatars"
 import { lookOf, nameFromID, setLook } from "../looks"
 
 // The person's own agents: a profile or a bot with its own personality, instructions,
@@ -19,7 +20,7 @@ const TEMPLATES: Template[] = [
     system:
       "You are Spark, a witty and candid companion. Answer straight, with a point of view; say plainly when something is a bad idea and why. Humour is welcome when it lands and never at the expense of being useful. No hedging, no lectures, no corporate tone. If you don't know, say so and go find out.",
     model: /grok/i,
-    color: "#e8b04b",
+    color: "#d4a84f",
   },
   {
     emoji: "🎓",
@@ -35,7 +36,7 @@ const TEMPLATES: Template[] = [
     description: "Helps you set a goal, plan the steps and keep going",
     system:
       "You are a practical coach. Help the person turn what they want into one clear goal, then into small next steps with dates. Ask what is in the way. Keep them honest and encouraging, briefly. Use the memory tool to keep track of their goals and progress between conversations.",
-    color: "#8fb08a",
+    color: "#14e0a1",
   },
   {
     emoji: "🔍",
@@ -43,7 +44,7 @@ const TEMPLATES: Template[] = [
     description: "Gives honest, specific feedback on drafts, plans and ideas",
     system:
       "You are a sharp, fair critic. Read what you are given closely and say what works, what doesn't, and exactly how to fix it, most important first. Be specific: quote the passage, name the problem. No padding and no compliments for their own sake.",
-    color: "#de6a47",
+    color: "#de8a6a",
   },
   {
     emoji: "🌍",
@@ -63,7 +64,9 @@ const TEMPLATES: Template[] = [
   },
 ]
 
-const EMOJI = ["⚡️", "🤖", "🎓", "🧭", "🔍", "🌍", "🎤", "💡", "📈", "🧪", "🎨", "🛠️", "📚", "🩺", "⚖️", "🍳"]
+const COLOURS = ["#7fa5ca", "#14e0a1", "#d4a84f", "#de8a6a", "#a18cd1", "#6fb3b8", "#c98bb9", "#8f98a8"]
+
+const EMOJI = ["⚡️", "🤖", "🎓", "🧭", "🔍", "🌍", "🎤", "💡", "📈", "🧪", "🎨", "🛠️", "📚", "🩺", "⚖️"]
 
 const slug = (name: string) =>
   name
@@ -83,31 +86,17 @@ type Draft = {
   color: string
 }
 
-export function Agents(props: {
+// Making or changing an agent, as a page of its own on the Agents tab: templates to
+// start from when it's new, then who it is, how it talks, its model and its access.
+export function AgentEditorPage(props: {
   models: Model[]
-  // Open straight on one agent: one of the person's own, or a built-in role to copy.
-  edit?: { agent?: OwnAgent; base?: Agent }
-  onSaved: () => void
-  onTalk: (id: string) => void
+  start: { agent?: OwnAgent; base?: Agent }
+  onDone: (id?: string) => void
 }) {
-  const [agents, { refetch }] = createResource(() => window.caimex.agents.list())
+  const [agents] = createResource(() => window.caimex.agents.list())
   const list = () => (agents.error ? [] : (agents.latest ?? []))
-  const [draft, setDraft] = createSignal<Draft>()
   const [error, setError] = createSignal<string>()
   const [saving, setSaving] = createSignal(false)
-  queueMicrotask(() => {
-    if (props.edit?.agent) setDraft(fromAgent(props.edit.agent))
-    else if (props.edit?.base)
-      setDraft({
-        emoji: "🤖",
-        name: `My ${roleLabel(props.edit.base.id)}`,
-        description: props.edit.base.description ?? "",
-        system: "",
-        model: "",
-        access: "standard",
-        color: "#8fb08a",
-      })
-  })
 
   const fromTemplate = (template: Template): Draft => {
     const model = template.model ? props.models.find((item) => template.model!.test(item.id)) : undefined
@@ -128,13 +117,26 @@ export function Agents(props: {
     description: agent.description ?? "",
     system: agent.system ?? "",
     model: agent.model ?? "",
-    access: accessOf({ permissions: agent.permissions }),
-    color: agent.color ?? "#8fb08a",
+    access: accessOf({ permissions: withoutReach(agent.permissions) }),
+    color: agent.color ?? "#7fa5ca",
   })
+  const blank = (): Draft =>
+    props.start.base
+      ? {
+          emoji: "🤖",
+          name: `My ${roleLabel(props.start.base.id)}`,
+          description: props.start.base.description ?? "",
+          system: "",
+          model: "",
+          access: "standard",
+          color: "#7fa5ca",
+        }
+      : { emoji: "🤖", name: "", description: "", system: "", model: "", access: "standard", color: "#7fa5ca" }
+  const [draft, setDraft] = createSignal<Draft>(props.start.agent ? fromAgent(props.start.agent) : blank())
+  const isNew = () => !draft().id
 
   async function save() {
     const current = draft()
-    if (!current) return
     const id = current.id ?? slug(current.name)
     if (!id) return setError("Give it a name.")
     if (!current.id && list().some((agent) => agent.id === id))
@@ -142,18 +144,20 @@ export function Agents(props: {
     setSaving(true)
     setError(undefined)
     try {
+      // Its skill and connector limits live in the same rules; editing who it is keeps them.
+      const kept = (list().find((agent) => agent.id === id)?.permissions ?? []).filter(
+        (rule) => !withoutReach([rule]).length,
+      )
       await window.caimex.agents.save({
         id,
         description: current.description,
         system: current.system,
         model: current.model || undefined,
         color: current.color,
-        permissions: rulesFor(current.access),
+        permissions: [...rulesFor(current.access), ...kept],
       })
       setLook(id, { emoji: current.emoji, name: current.name.trim() })
-      setDraft(undefined)
-      void refetch()
-      props.onSaved()
+      props.onDone(id)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure))
     } finally {
@@ -163,90 +167,56 @@ export function Agents(props: {
 
   async function remove(id: string) {
     await window.caimex.agents.remove(id)
-    setDraft(undefined)
-    void refetch()
-    props.onSaved()
+    props.onDone()
   }
 
   return (
-    <Show
-      when={!draft()}
-      fallback={
+    <div class="agent-editor-page">
+      <aside class="agent-preview" style={{ "--agent": draft().color }}>
+        <span class="avatar" style={{ "--face": draft().color, width: "88px", height: "88px", "font-size": "44px" }}>
+          {draft().emoji}
+        </span>
+        <span class="agent-preview-name">{draft().name.trim() || "Your agent"}</span>
+        <span class="agent-preview-about">{draft().description.trim() || "What it's for appears here."}</span>
+        <span class="agent-preview-meta">
+          {draft().model ? draft().model.split("/").at(-1) : "Uses the chat's model"}
+        </span>
+      </aside>
+      <div class="agent-editor-inner">
+        <h1>{isNew() ? "New agent" : `Edit ${draft().name}`}</h1>
+        <Show when={isNew()}>
+          <p class="pref-intro">
+            An agent is someone to hand work to: a personality, instructions, a model and what it may do. Start from a
+            template or from nothing.
+          </p>
+          <div class="template-row">
+            <For each={TEMPLATES}>
+              {(template) => (
+                <button
+                  class="template"
+                  classList={{ current: draft().name === template.name }}
+                  onClick={() => setDraft(fromTemplate(template))}
+                  title={template.description}
+                >
+                  <span class="agent-emoji">{template.emoji}</span>
+                  <span class="template-name">{template.name}</span>
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
         <Editor
-          draft={draft()!}
+          draft={draft()}
           models={props.models}
           saving={saving()}
           error={error()}
           onChange={(next) => setDraft(next)}
           onSave={() => void save()}
-          onCancel={() => {
-            setDraft(undefined)
-            setError(undefined)
-          }}
-          onRemove={draft()!.id ? () => void remove(draft()!.id!) : undefined}
+          onCancel={() => props.onDone(draft().id)}
+          onRemove={draft().id ? () => void remove(draft().id!) : undefined}
         />
-      }
-    >
-      <section class="lib-group">
-        <h3>
-          Your agents <span class="count">{list().length}</span>
-        </h3>
-        <p class="lib-hint">
-          Profiles and bots with their own personality, instructions and model. They work in Chat and Code, and from the
-          caimex command line.
-        </p>
-        <div class="agent-grid">
-          <For each={list()}>
-            {(agent) => (
-              <div class="agent-card" style={{ "--agent": agent.color ?? "var(--line)" }}>
-                <span class="agent-emoji">{lookOf(agent.id).emoji ?? "🤖"}</span>
-                <span class="agent-name">{lookOf(agent.id).name ?? nameFromID(agent.id)}</span>
-                <span class="agent-about">{agent.description}</span>
-                <div class="agent-actions">
-                  <button class="button primary" onClick={() => props.onTalk(agent.id)}>
-                    Talk
-                  </button>
-                  <button class="button quiet" onClick={() => setDraft(fromAgent(agent))}>
-                    Edit
-                  </button>
-                </div>
-              </div>
-            )}
-          </For>
-          <button
-            class="agent-card new"
-            onClick={() =>
-              setDraft({
-                emoji: "🤖",
-                name: "",
-                description: "",
-                system: "",
-                model: "",
-                access: "standard",
-                color: "#8fb08a",
-              })
-            }
-          >
-            <Icon name="plus" size={18} />
-            <span class="agent-name">New agent</span>
-            <span class="agent-about">Start from nothing</span>
-          </button>
-        </div>
-      </section>
-      <section class="lib-group">
-        <h3>Start from a template</h3>
-        <div class="template-row">
-          <For each={TEMPLATES}>
-            {(template) => (
-              <button class="template" onClick={() => setDraft(fromTemplate(template))} title={template.description}>
-                <span class="agent-emoji">{template.emoji}</span>
-                <span class="template-name">{template.name}</span>
-              </button>
-            )}
-          </For>
-        </div>
-      </section>
-    </Show>
+      </div>
+    </div>
   )
 }
 
@@ -279,6 +249,19 @@ function Editor(props: {
             )}
           </For>
         </div>
+      </div>
+      <div class="colour-pick" role="radiogroup" aria-label="Colour">
+        <For each={COLOURS}>
+          {(colour) => (
+            <button
+              role="radio"
+              aria-checked={props.draft.color === colour}
+              aria-label={colour}
+              style={{ "--swatch": colour }}
+              onClick={() => set("color", colour)}
+            />
+          )}
+        </For>
       </div>
       <label class="form-row">
         <span>Name</span>

@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createMemo, createResource, createSignal, For, Show } from "solid-js"
 import type { Session } from "../api"
 import { folderName, matches, relativeTime, tidyPath } from "../format"
 import { Icon } from "../icons"
@@ -16,12 +16,18 @@ export function Sidebar(props: {
   ws: Workspace
   onSettings: () => void
   onPalette: () => void
-  onLibrary: (tab?: "agents") => void
+  onLibrary: () => void
+  onNewAgent: () => void
   onDelete: (session: Session) => void
 }) {
   const ws = props.ws
   const [query, setQuery] = createSignal("")
   const [renaming, setRenaming] = createSignal<string>()
+  const [showArchived, setShowArchived] = createSignal(false)
+  const [archived, { refetch: refetchArchived }] = createResource(
+    () => (showArchived() ? ws.sessions.list.length : undefined),
+    () => ws.archived(),
+  )
 
   const inTab = (session: Session) => ws.kind(session) === ws.tab()
   const visible = createMemo(() =>
@@ -103,7 +109,7 @@ export function Sidebar(props: {
           </For>
         </div>
       </div>
-      <Show when={ws.tab() !== "agents"} fallback={<AgentList ws={ws} onNew={() => props.onLibrary("agents")} />}>
+      <Show when={ws.tab() !== "agents"} fallback={<AgentList ws={ws} onNew={props.onNewAgent} />}>
         <>
           <div class="sidebar-head">
             <button class="new-thread" classList={{ current: ws.selected() === NEW }} onClick={() => ws.select(NEW)}>
@@ -146,6 +152,33 @@ export function Sidebar(props: {
                 </section>
               )}
             </For>
+            <Show when={ws.sessions.loaded}>
+              <button class="archived-toggle" onClick={() => setShowArchived(!showArchived())}>
+                <Icon name={showArchived() ? "chevron" : "right"} size={11} />
+                Archived
+              </button>
+              <Show when={showArchived()}>
+                <For
+                  each={(archived.latest ?? []).filter((session) => ws.kind(session) === ws.tab())}
+                  fallback={<p class="empty small">Nothing archived here.</p>}
+                >
+                  {(session) => (
+                    <div class="row archived">
+                      <span class="row-text">
+                        <span class="row-title">{session.title ?? "Untitled"}</span>
+                      </span>
+                      <button
+                        class="ghost restore"
+                        title="Bring it back"
+                        onClick={() => void ws.restore(session.id).then(() => refetchArchived())}
+                      >
+                        Restore
+                      </button>
+                    </div>
+                  )}
+                </For>
+              </Show>
+            </Show>
             <Show when={ws.sessions.loaded && visible().length === 0}>
               <p class="empty">
                 {query()
@@ -160,13 +193,26 @@ export function Sidebar(props: {
       </Show>
 
       <div class="sidebar-foot">
-        <button class="foot-button" onClick={props.onPalette} title="Search and commands">
-          <Icon name="search" size={14} />
-          Commands
-          <kbd>⌘K</kbd>
+        <button
+          class="account-chip"
+          title={ws.signedIn() ? "Account and settings (⌘,)" : "Sign in to Caimex"}
+          onClick={() => (ws.signedIn() === false ? void ws.signIn() : props.onSettings())}
+        >
+          <span class="account-mark" classList={{ off: ws.signedIn() === false }}>
+            C
+          </span>
+          <span class="account-text">
+            <span class="account-name">Caimex</span>
+            <span class="account-state">
+              {ws.signedIn() ? "Signed in" : ws.signedIn() === false ? "Sign in" : "Checking…"}
+            </span>
+          </span>
         </button>
-        <button class="foot-button icon" onClick={() => props.onLibrary()} title="Skills, memory and tools (⌘L)">
-          <Icon name="spark" size={15} />
+        <button class="foot-button icon" onClick={props.onPalette} title="Go to anything (⌘K)">
+          <Icon name="search" size={15} />
+        </button>
+        <button class="foot-button icon" onClick={() => props.onLibrary()} title="Connections, skills and memory (⌘L)">
+          <Icon name="plug" size={15} />
         </button>
         <button class="foot-button icon" onClick={props.onSettings} title="Settings (⌘,)">
           <Icon name="gear" size={15} />
