@@ -16,7 +16,7 @@ import type { CustomTheme, PermissionState, Theme } from "../api"
 import { Icon } from "../icons"
 import { DictationSettingsPage } from "./dictation-settings"
 import { RatingsSettingsPage, ToolsSettingsPage } from "./tools-settings"
-import { applyTheme, appearanceOf, PRESETS, themes } from "../themes"
+import { applyTheme, appearanceOf, chooseAppearance, PRESETS, themes } from "../themes"
 import { tidyPath } from "../format"
 import { prefs, setPref, type Prefs } from "../prefs"
 import { pickableRoles, roleLabel } from "../threads"
@@ -252,12 +252,16 @@ function Appearance() {
       <h3>Appearance</h3>
       <Row
         label="Light or dark"
-        hint={active() ? `${active()!.name} is a ${appearanceOf(active()!)} theme, so it decides while it's on.` : undefined}
+        hint={
+          active()
+            ? `${active()!.name} is a ${appearanceOf(active()!)} theme and decides the colours. Picking one of these leaves it and goes back to Caimex.`
+            : undefined
+        }
       >
         <Choice
           value={theme.error ? "system" : (theme.latest ?? "system")}
           options={THEMES}
-          onPick={(value) => void window.caimex.theme.set(value).then(() => refetch())}
+          onPick={(value) => void chooseAppearance(value).then(() => refetch())}
         />
       </Row>
       <Row label="Text size">

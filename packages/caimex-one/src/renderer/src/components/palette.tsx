@@ -2,6 +2,7 @@ import { createMemo, createResource, createSignal, For, onMount, Show } from "so
 import { matches, relativeTime } from "../format"
 import { Icon, type IconName } from "../icons"
 import { pickableRoles, roleLabel } from "../threads"
+import { chooseAppearance } from "../themes"
 import { NEW, type Workspace } from "../workspace"
 
 type Entry = {
@@ -50,7 +51,7 @@ export function Palette(props: {
         label,
         icon,
         group: "Do",
-        run: () => void window.caimex.theme.set(theme),
+        run: () => void chooseAppearance(theme),
       })
     if (current) {
       list.push(

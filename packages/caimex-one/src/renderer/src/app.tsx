@@ -17,7 +17,7 @@ import { Thread } from "./components/thread"
 import { compact, money, tidyPath } from "./format"
 import { Icon } from "./icons"
 import { roleLabel } from "./threads"
-import { nextTheme } from "./themes"
+import { chooseAppearance, nextTheme } from "./themes"
 import { createWorkspace, NEW, type Workspace } from "./workspace"
 
 const SHORTCUTS: [string, string][] = [
@@ -117,7 +117,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
   const cycleTheme = () => {
     const next = nextTheme(theme())
     setTheme(next)
-    void window.caimex.theme.set(next)
+    void chooseAppearance(next)
   }
   // Agents are made and changed on the Agents page, never in a dialog.
   const editAgent = (start: { agent?: OwnAgent; base?: Agent }) => {
