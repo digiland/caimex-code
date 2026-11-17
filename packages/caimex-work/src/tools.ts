@@ -6,6 +6,8 @@ import { promisify } from "node:util"
 import type { Plugin } from "@opencode/plugin"
 import { extractText, getDocumentProxy } from "unpdf"
 import { memoryTool } from "./memory"
+import { lspTools } from "./lsp"
+import { searchConversations } from "./recall"
 import { visualTools } from "./visual"
 
 // Tools the work modes add. 2.x lets a plugin add tools but not raise permission prompts,
@@ -405,6 +407,8 @@ const TOOLS: Record<string, ToolSpec> = {
   save_skill: saveSkill,
   memory: memoryTool,
   ask_secret: askSecret,
+  search_conversations: searchConversations,
+  ...lspTools,
   ...visualTools,
 }
 

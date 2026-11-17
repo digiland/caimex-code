@@ -48,6 +48,16 @@ contextBridge.exposeInMainWorld("caimex", {
       return () => void ipcRenderer.removeListener(`dictation:${channel}`, wrapped)
     },
   },
+  tools: {
+    get: () => ipcRenderer.invoke("tools:get"),
+    set: (id: string, on: boolean) => ipcRenderer.invoke("tools:set", id, on),
+  },
+  feedback: {
+    session: (sessionID: string) => ipcRenderer.invoke("feedback:session", sessionID),
+    all: () => ipcRenderer.invoke("feedback:all"),
+    set: (input: unknown) => ipcRenderer.invoke("feedback:set", input),
+    forget: (messageID: string) => ipcRenderer.invoke("feedback:forget", messageID),
+  },
   secrets: {
     save: (name: string, value: string) => ipcRenderer.invoke("secrets:save", name, value),
     decline: (name: string) => ipcRenderer.invoke("secrets:decline", name),

@@ -3,6 +3,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { Plugin } from "@opencode/plugin"
 import { registerGuard } from "./guard"
+import { registerSwitches } from "./switches"
 import { registerMemory } from "./memory"
 import { learnedSkillsDir, registerTools } from "./tools"
 
@@ -39,6 +40,8 @@ function permissions(input: { bash: "ask" | "deny"; outputs: string[] }): Rule[]
     { action: "notify", resource: "*", effect: "allow" },
     { action: "show_visual", resource: "*", effect: "allow" },
     { action: "ask_secret", resource: "*", effect: "allow" },
+    { action: "search_conversations", resource: "*", effect: "allow" },
+    { action: "code_navigation", resource: "*", effect: "allow" },
     { action: "app_theme", resource: "*", effect: "allow" },
     { action: "edit", resource: "*", effect: "ask" },
     ...input.outputs.map((resource): Rule => ({ action: "edit", resource, effect: "allow" })),
@@ -264,5 +267,7 @@ export default Plugin.define({
     await registerTools(ctx)
     await registerMemory(ctx)
     await registerGuard(ctx)
+    // Last, so the catalogue sees every tool this plugin added.
+    await registerSwitches(ctx)
   },
 })

@@ -19,6 +19,8 @@ import { registerAgents } from "./agents"
 import { ensurePlugins } from "./plugins"
 import { previewScheme, registerStudio, servePreview } from "./studio"
 import { activeTheme, registerThemes } from "./themes"
+import { registerFeedback } from "./feedback"
+import { registerTools } from "./tools"
 import { registerSecrets } from "./secrets"
 import { registerDictation } from "./dictation"
 
@@ -137,6 +139,8 @@ registerPlaces()
 registerStudio()
 registerAgents()
 registerSecrets()
+registerFeedback()
+registerTools()
 registerDictation({
   mainWindow: () => window,
   // The overlay is the same page, told by its hash to be the overlay.

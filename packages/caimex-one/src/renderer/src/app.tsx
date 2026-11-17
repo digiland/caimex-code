@@ -35,6 +35,7 @@ const SHORTCUTS: [string, string][] = [
   ["⇧Return", "New line"],
   ["↑ ↓", "In the box: what you sent before"],
   ["⌘S", "In the box: set the draft aside, or bring it back"],
+  ["⌥⌘↑ ⌥⌘↓", "Previous or next of your messages in the thread"],
   ["⌥Space", "Dictate: hold and talk, or press to start and again to finish"],
   ["Esc Esc", "Stop the thread"],
   ["/", "Ready-made tasks, and /goal"],

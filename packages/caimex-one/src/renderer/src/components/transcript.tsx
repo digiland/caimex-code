@@ -5,6 +5,7 @@ import {
   isUser,
   type AssistantMessage,
   type DiffFile,
+  type Rating,
   type Message,
   type Part,
   type ReasoningPart,
@@ -90,6 +91,7 @@ function blocksOf(messages: Message[]) {
 const PreviewContext = createContext<(path: string) => void>()
 
 export function Transcript(props: {
+  sessionID: string
   conversation: Conversation
   busy: boolean
   // The run is parked on a question or a permission.
@@ -107,6 +109,18 @@ export function Transcript(props: {
   onPreview: (path: string) => void
 }) {
   const blocks = createMemo(() => blocksOf(props.conversation.messages))
+  // 👍 / 👎 given in this thread, by the id of the reply's last step.
+  const [ratings, { mutate: setRatings }] = createResource(
+    () => props.sessionID,
+    async (sessionID) => new Map((await window.caimex.feedback.session(sessionID)).map((item) => [item.messageID, item])),
+  )
+  const rate = async (input: RateInput) => {
+    const saved = await window.caimex.feedback.set({ ...input, sessionID: props.sessionID })
+    const next = new Map(ratings.latest ?? [])
+    if (saved) next.set(saved.messageID, saved)
+    else next.delete(input.messageID)
+    setRatings(next)
+  }
   // Strings are stable across re-computation where fresh block objects are not, so the
   // list keeps its rows (and their open/closed state) as the reply grows.
   const keys = createMemo(() => blocks().map((block) => block.key))
@@ -165,6 +179,8 @@ export function Transcript(props: {
                     base={props.base}
                     turnChanges={recent().has(key) ? props.turnChanges : undefined}
                     onShowChanges={props.onShowChanges}
+                    rating={ratings.latest?.get((block() as Extract<Block, { kind: "reply" }>).steps.at(-1)?.id ?? "")}
+                    onRate={rate}
                   />
                 </Match>
               </Switch>
@@ -224,7 +240,7 @@ function UserSaid(props: UserProps & { text: string; goal: boolean; images: stri
   const images = () => props.images
   const [editing, setEditing] = createSignal(false)
   return (
-    <div class="user">
+    <div class="user" data-message-id={props.message.id}>
       <Show when={images().length}>
         <div class="user-images">
           <For each={images()}>{(uri) => <img src={uri} alt="" />}</For>
@@ -293,6 +309,8 @@ function Reply(props: {
   base?: string
   turnChanges?: (turnID: string) => Promise<DiffFile[]>
   onShowChanges: () => void
+  rating?: Rating
+  onRate: (input: RateInput) => Promise<void>
 }) {
   const keys = createMemo(() => props.block.segments.map((segment) => segment.key))
   const tools = () =>
@@ -324,7 +342,36 @@ function Reply(props: {
     const last = props.block.steps.at(-1)?.time.completed
     return first && last ? last - first : 0
   }
-  const spent = () => props.block.steps.reduce((sum, step) => sum + (step.tokens?.output ?? 0), 0)
+  // Everything this reply used, its steps added up, for the usage panel.
+  const usage = createMemo(() => {
+    const total = { input: 0, output: 0, reasoning: 0, read: 0, write: 0, cost: 0, steps: 0 }
+    for (const step of props.block.steps) {
+      total.steps++
+      total.cost += step.cost ?? 0
+      if (!step.tokens) continue
+      total.input += step.tokens.input
+      total.output += step.tokens.output
+      total.reasoning += step.tokens.reasoning
+      total.read += step.tokens.cache.read
+      total.write += step.tokens.cache.write
+    }
+    return total
+  })
+  const models = () => [...new Set(props.block.steps.map((step) => step.model?.id).filter(Boolean))].join(", ")
+  const [showUsage, setShowUsage] = createSignal(false)
+  const [asking, setAsking] = createSignal(false)
+  const [note, setNote] = createSignal("")
+  const rate = (rating: Rating["rating"] | null, withNote?: string) => {
+    const step = props.block.steps.at(-1)
+    if (!step) return
+    void props.onRate({
+      messageID: step.id,
+      rating,
+      note: withNote,
+      model: models() || undefined,
+      excerpt: text().replace(/\s+/g, " ").slice(0, 300),
+    })
+  }
   const byKey = createMemo(() => new Map(props.block.segments.map((segment) => [segment.key, segment])))
   const failure = () => {
     const error = props.block.steps.findLast((step) => step.error)?.error
@@ -424,17 +471,115 @@ function Reply(props: {
           >
             <Icon name={copied() ? "check" : "copy"} size={13} />
           </button>
-          <Show when={took() > 0}>
-            <span class="turn-stats">
-              {duration(took())}
-              <Show when={spent() > 0}> · {compact(spent())} tokens written</Show>
-            </span>
+          <button
+            class="ghost"
+            classList={{ on: props.rating?.rating === "up" }}
+            title={props.rating?.rating === "up" ? "Remove your rating" : "Good reply"}
+            aria-pressed={props.rating?.rating === "up"}
+            onClick={() => {
+              setAsking(false)
+              rate(props.rating?.rating === "up" ? null : "up")
+            }}
+          >
+            <Icon name="thumbup" size={13} />
+          </button>
+          <button
+            class="ghost"
+            classList={{ on: props.rating?.rating === "down" }}
+            title={props.rating?.rating === "down" ? "Remove your rating" : "Bad reply"}
+            aria-pressed={props.rating?.rating === "down"}
+            onClick={() => {
+              if (props.rating?.rating === "down") {
+                setAsking(false)
+                return rate(null)
+              }
+              rate("down")
+              setNote("")
+              setAsking(true)
+            }}
+          >
+            <Icon name="thumbdown" size={13} />
+          </button>
+          <Show when={took() > 0 || usage().output > 0}>
+            <button
+              class="turn-stats"
+              title="What this reply used"
+              aria-expanded={showUsage()}
+              onClick={() => setShowUsage(!showUsage())}
+            >
+              <Show when={took() > 0}>{duration(took())}</Show>
+              <Show when={usage().input + usage().output > 0}>
+                {took() > 0 ? " · " : ""}
+                {compact(usage().input + usage().read + usage().output)} tokens
+              </Show>
+              <Show when={usage().cost > 0}> · {money(usage().cost)}</Show>
+            </button>
           </Show>
         </div>
+        <Show when={asking()}>
+          <form
+            class="rating-note"
+            onSubmit={(event) => {
+              event.preventDefault()
+              rate("down", note().trim() || undefined)
+              setAsking(false)
+            }}
+          >
+            <input
+              class="field"
+              placeholder="What was wrong with it? (optional)"
+              value={note()}
+              onInput={(event) => setNote(event.currentTarget.value)}
+              onKeyDown={(event) => event.key === "Escape" && setAsking(false)}
+              ref={(element) => queueMicrotask(() => element.focus())}
+            />
+            <button class="button quiet" type="submit">
+              Save
+            </button>
+          </form>
+        </Show>
+        <Show when={showUsage()}>
+          <dl class="usage-panel">
+            <dt>Read</dt>
+            <dd>{usage().input.toLocaleString()} tokens</dd>
+            <Show when={usage().read > 0}>
+              <dt>From cache</dt>
+              <dd>{usage().read.toLocaleString()} tokens</dd>
+            </Show>
+            <Show when={usage().write > 0}>
+              <dt>Cached</dt>
+              <dd>{usage().write.toLocaleString()} tokens</dd>
+            </Show>
+            <dt>Written</dt>
+            <dd>{usage().output.toLocaleString()} tokens</dd>
+            <Show when={usage().reasoning > 0}>
+              <dt>Thinking</dt>
+              <dd>{usage().reasoning.toLocaleString()} tokens</dd>
+            </Show>
+            <dt>Cost</dt>
+            <dd>{usage().cost > 0 ? money(usage().cost) : "Nothing charged"}</dd>
+            <dt>Model calls</dt>
+            <dd>{usage().steps}</dd>
+            <Show when={models()}>
+              <dt>Model</dt>
+              <dd>{models()}</dd>
+            </Show>
+            <Show when={took() > 0}>
+              <dt>Time</dt>
+              <dd>{duration(took())}</dd>
+            </Show>
+          </dl>
+        </Show>
       </Show>
     </div>
   )
 }
+
+type RateInput = Omit<Rating, "at" | "rating" | "sessionID"> & { rating: Rating["rating"] | null }
+
+// Dollars, with enough places that a fraction of a cent still shows.
+const money = (value: number) =>
+  value >= 1 ? `$${value.toFixed(2)}` : value >= 0.01 ? `$${value.toFixed(3)}` : value > 0 ? "<$0.01" : "$0"
 
 // Risk tier is the colour system: what a step could do decides its dot.
 type Tier = "read" | "write" | "run" | "net" | "think"

@@ -205,6 +205,9 @@ export function createConversations(api: () => Api) {
           .catch(() => {})
         await new Promise((resolve) => setTimeout(resolve, SETTLE_MS))
       }
+      // Where the message belongs: a fast model can start answering before the POST
+      // below returns, and its reply must still land after the question, not before.
+      const at = state[sessionID]?.messages.length ?? 0
       const messageID = await api().prompt(sessionID, text, files, options.delivery)
       // The daemon does not echo an accepted prompt back as an event, so the
       // message is placed here from what the POST returned. Without this the
@@ -222,7 +225,13 @@ export function createConversations(api: () => Api) {
             return
           }
           if (!conversation.messages.some((message) => message.id === messageID))
-            conversation.messages.push({ type: "user", id: messageID, text, files, time: { created: Date.now() } })
+            conversation.messages.splice(Math.min(at, conversation.messages.length), 0, {
+              type: "user",
+              id: messageID,
+              text,
+              files,
+              time: { created: Date.now() },
+            })
         }),
       )
       if (!options.delivery) watch(sessionID, { messageID, text, files })

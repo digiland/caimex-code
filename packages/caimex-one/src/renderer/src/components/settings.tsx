@@ -3,6 +3,7 @@ import { ACCESS } from "../access"
 import type { CustomTheme, Theme } from "../api"
 import { Icon } from "../icons"
 import { DictationSettingsPage } from "./dictation-settings"
+import { RatingsSettingsPage, ToolsSettingsPage } from "./tools-settings"
 import { applyTheme, appearanceOf, PRESETS, themes } from "../themes"
 import { tidyPath } from "../format"
 import { prefs, setPref, type Prefs } from "../prefs"
@@ -13,12 +14,14 @@ import type { Workspace } from "../workspace"
 // anything that belongs to the assistant itself (agents, memory, connections) is in the
 // Library, and this page points there rather than repeating it.
 
-type Section = "general" | "appearance" | "dictation" | "voice" | "account" | "about"
+type Section = "general" | "appearance" | "dictation" | "voice" | "tools" | "ratings" | "account" | "about"
 const SECTIONS: [Section, string][] = [
   ["general", "General"],
   ["appearance", "Appearance"],
   ["dictation", "Dictation"],
   ["voice", "Voice"],
+  ["tools", "Tools"],
+  ["ratings", "Ratings"],
   ["account", "Account"],
   ["about", "About"],
 ]
@@ -86,6 +89,12 @@ export function Settings(props: {
             </Match>
             <Match when={section() === "voice"}>
               <Voice onConnections={() => props.onLibrary("connections")} ws={props.ws} />
+            </Match>
+            <Match when={section() === "tools"}>
+              <ToolsSettingsPage />
+            </Match>
+            <Match when={section() === "ratings"}>
+              <RatingsSettingsPage />
             </Match>
             <Match when={section() === "account"}>
               <Account ws={props.ws} onConnections={() => props.onLibrary("connections")} />

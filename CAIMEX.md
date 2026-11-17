@@ -123,6 +123,20 @@ upstream merges stay easy.
   time in a session's last 16 calls, a note is added to the result telling the model to
   change approach or finish. It never blocks a call; comparing results keeps polling and
   re-reads after an edit quiet.
+- `packages/caimex-work/src/recall.ts`: `search_conversations`, the person's and the model's
+  own words from earlier conversations, read-only from the service database (the newest
+  `opencode*.db` in the data folder). Untitled threads go by their first message.
+- `packages/caimex-work/src/lsp.ts`: `code_navigation` (definition, references, hover,
+  diagnostics, document and workspace symbols) through whichever language server is on
+  the machine: typescript-language-server/vtsls, pyright/basedpyright/pylsp, gopls,
+  rust-analyzer, clangd, sourcekit-lsp. It never downloads one; it says what to install.
+- `packages/caimex-work/src/switches.ts`: Settings → Tools. The plugin writes every tool to
+  `tools-catalog.json` and removes those named in `tools-off.json` (which the app writes)
+  from what the model sees, whatever the thread's access level; it watches the file and
+  reloads the tool list.
+- Caimex One also has 👍/👎 on replies (kept in the app's data folder, listed in
+  Settings → Ratings), a per-reply usage panel, and a turn rail (⌥⌘↑/↓) after DeepSeek
+  Harness.
 - `packages/caimex-one`: Caimex One, a new desktop app (Electron, Solid) where chat, work
   and code are one list of threads; no upstream code is touched. Its README lists the
   2.2 service contract changes it had to absorb.

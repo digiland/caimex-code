@@ -4044,3 +4044,168 @@ html.hud-page #root {
   font-size: 12px;
   color: var(--muted);
 }
+
+/* ---- reply footer: rating and usage ---------------------------------------------- */
+.reply-actions .ghost.on {
+  color: var(--text);
+}
+/* A rated reply keeps its mark in view. */
+.reply-actions:has(.on) {
+  visibility: visible;
+}
+.reply-actions:has(.on) .ghost:not(.on),
+.reply-actions:has(.on) .turn-stats {
+  visibility: hidden;
+}
+.reply:hover .reply-actions .ghost,
+.reply:hover .reply-actions .turn-stats {
+  visibility: visible;
+}
+/* With the panel or the note open, the footer joins the flow above them. */
+.reply:has(> .usage-panel, > .rating-note) > .reply-actions {
+  position: static;
+  visibility: visible;
+  margin: -4px 0 -4px -4px;
+}
+.reply:has(> .usage-panel, > .rating-note) > .reply-actions > * {
+  visibility: visible;
+}
+button.turn-stats {
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 6px;
+}
+button.turn-stats:hover,
+button.turn-stats[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--muted);
+}
+.rating-note {
+  display: flex;
+  gap: 8px;
+  max-width: 520px;
+}
+.rating-note .field {
+  flex: 1;
+}
+.usage-panel {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  gap: 4px 18px;
+  margin: 0;
+  padding: 10px 14px;
+  width: max-content;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--text) 3.5%, transparent);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.usage-panel dt {
+  color: var(--faint);
+}
+.usage-panel dd {
+  margin: 0;
+  color: var(--text);
+}
+
+/* ---- turn rail ------------------------------------------------------------------ */
+.turn-rail {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  z-index: 5;
+  transform: translateY(-50%);
+  padding: 8px 4px;
+}
+.turn-marks {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 7px;
+  max-height: 50vh;
+  overflow: hidden;
+}
+.turn-marks span {
+  display: block;
+  width: 10px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--line-strong);
+  transition: width 0.15s, background 0.15s;
+}
+.turn-marks span.current {
+  width: 16px;
+  background: var(--text);
+}
+.turn-rail:hover .turn-marks span {
+  background: var(--faint);
+}
+.turn-rail:hover .turn-marks span.current {
+  background: var(--text);
+}
+.turn-list {
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  transform: translateY(-50%);
+  width: 280px;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.turn-list button {
+  display: flex;
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  align-items: center;
+  text-align: left;
+  color: var(--muted);
+  font-size: 13px;
+}
+.turn-list button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.turn-list button.current {
+  color: var(--text);
+  font-weight: 500;
+}
+.turn-hint {
+  padding: 6px 10px 2px;
+  color: var(--faint);
+  font-size: 11.5px;
+}
+.side-thread .turn-rail {
+  display: none;
+}
+
+/* Menus are frosted glass over what's behind them. */
+.popover,
+.suggestions {
+  background: color-mix(in srgb, var(--raised) 86%, transparent);
+  backdrop-filter: blur(24px) saturate(1.6);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+}
+
+/* ---- Settings: tools and ratings ----------------------------------------------- */
+.tool-id {
+  margin-left: 8px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--inline-bg);
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 400;
+}
+.tools-search {
+  margin-bottom: 6px;
+}
+.rating-said {
+  color: var(--muted);
+  font-style: italic;
+}

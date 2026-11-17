@@ -10,9 +10,11 @@ import { GoalBar } from "./goal-bar"
 import { AccessPicker, ModelPicker, RolePicker } from "./pickers"
 import { PermissionCard, QuestionCard } from "./requests"
 import { Transcript } from "./transcript"
+import { TurnRail } from "./turns"
 import { VoiceBar } from "./voice"
 import { isAssistant, isUser } from "../api"
 import { prefs } from "../prefs"
+import { continuationRound } from "../goals"
 
 export function Thread(props: {
   ws: Workspace
@@ -231,6 +233,13 @@ export function Thread(props: {
           </button>
         )}
       </Show>
+      <TurnRail
+        scroller={() => scroller}
+        turns={(conversation()?.messages ?? [])
+          .filter(isUser)
+          .filter((message) => continuationRound(message.text) === undefined)
+          .map((message) => ({ id: message.id, text: message.text }))}
+      />
       <div
         class="scroller"
         ref={scroller}
@@ -264,6 +273,7 @@ export function Thread(props: {
                 <p class="quiet-note">Showing the most recent part of a long thread.</p>
               </Show>
               <Transcript
+                sessionID={id()}
                 conversation={conversation()!}
                 busy={busy()}
                 waiting={conversation()!.permissions.length + conversation()!.questions.length > 0}

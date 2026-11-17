@@ -44,6 +44,16 @@ declare global {
         askPaste(): Promise<boolean>
         on(channel: "start" | "finish" | "cancel" | "insert" | "history", listener: (value: unknown) => void): () => void
       }
+      tools: {
+        get(): Promise<ToolEntry[]>
+        set(id: string, on: boolean): Promise<void>
+      }
+      feedback: {
+        session(sessionID: string): Promise<Rating[]>
+        all(): Promise<Rating[]>
+        set(input: Omit<Rating, "at" | "rating"> & { rating: Rating["rating"] | null }): Promise<Rating | null>
+        forget(messageID: string): Promise<void>
+      }
       secrets: {
         save(name: string, value: string): Promise<void>
         decline(name: string): Promise<void>
@@ -95,6 +105,9 @@ export type Theme = "system" | "light" | "dark"
 
 import type { DictationSettings, Dictated } from "../../main/dictation"
 export type { DictationSettings, Dictated }
+import type { Rating } from "../../main/feedback"
+import type { ToolEntry } from "../../main/tools"
+export type { Rating, ToolEntry }
 
 // A look beyond Caimex's own (see main/themes.ts): two colours, optional single colours
 // and optional CSS.
@@ -213,6 +226,7 @@ export type AssistantMessage = {
   content: Part[]
   finish?: string
   tokens?: Tokens
+  cost?: number
   error?: { type?: string; message?: string }
   // Set while the daemon is trying a failed model call again.
   retry?: { attempt: number; at: number; error?: { message?: string } }
