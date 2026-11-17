@@ -15,6 +15,7 @@
     "package:local": "bun run stage --arch=arm64 && electron-vite build && electron-builder --mac --arm64 --dir --config electron-builder.config.ts --publish never"
   },
   "devDependencies": {
+    "@types/node": "catalog:",
     "app-builder-lib": "26.15.7",
     "dompurify": "catalog:",
     "electron": "44.4.5",

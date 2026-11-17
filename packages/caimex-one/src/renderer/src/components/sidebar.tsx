@@ -9,9 +9,9 @@ import { Menu } from "./menu"
 
 const DAY = 86_400_000
 
-// Two tabs, one list each. Threads that want something from you come first, then the
-// ones still working. After that Chat falls into place by when it was last touched and
-// Code by project, which is how people think about code.
+// Three tabs, one list each (Chat, Code, Agents). Threads that want something from you
+// come first, then the ones still working. After that Chat falls into place by when it
+// was last touched and Code by project, which is how people think about code.
 export function Sidebar(props: {
   ws: Workspace
   onSettings: () => void
@@ -321,7 +321,15 @@ function Row(props: {
             />
           }
         >
-          <span class="row-title">{ws.threadTitle(id())}</span>
+          <button
+            class="row-open"
+            onClick={(event) => {
+              event.stopPropagation()
+              ws.select(id())
+            }}
+          >
+            <span class="row-title">{ws.threadTitle(id())}</span>
+          </button>
         </Show>
         <Show when={where() || goal()}>
           <span class="row-where">{[goal(), where()].filter(Boolean).join(" · ")}</span>

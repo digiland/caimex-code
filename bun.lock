@@ -134,6 +134,7 @@
       "name": "@caimex/one",
       "version": "0.1.0",
       "devDependencies": {
+        "@types/node": "catalog:",
         "app-builder-lib": "26.15.7",
         "dompurify": "catalog:",
         "electron": "44.4.5",

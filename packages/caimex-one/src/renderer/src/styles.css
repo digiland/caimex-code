@@ -83,6 +83,9 @@
   --display: -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
   --mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
   --radius: 12px;
+  /* The reading column, shared by a thread and the start page so the box doesn't
+     change width when the first message is sent. */
+  --column: 760px;
 }
 @media (prefers-color-scheme: light) {
   :root {
@@ -95,7 +98,8 @@
     --line-strong: rgba(0, 0, 0, 0.16);
     --text: #0f1115;
     --muted: #5f646b;
-    --faint: #878c94;
+    /* 4.68:1 on --side and 4.98:1 on white: the old #878c94 was 3.18:1 at 11.5–13px */
+    --faint: #6b7079;
     --mint-ink: #08966b;
     --link: #072c88;
     --primary: #0d1526;
@@ -658,12 +662,31 @@ textarea::placeholder,
   flex: none;
 }
 .row:hover .row-menu,
+.row:focus-within .row-menu,
 .row-menu:has([aria-expanded="true"]) {
   display: inline-flex;
 }
 .row:hover .row-age,
+.row:focus-within .row-age,
 .row:has([aria-expanded="true"]) .row-age {
   display: none;
+}
+/* The title is the keyboard target: Enter opens the thread, and the row menu stays
+   visible (and reachable) while focus is inside the row. */
+.row-open {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  text-align: left;
+  border-radius: 4px;
+}
+.row-open:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.row-open .row-title {
+  flex: 1;
+  min-width: 0;
 }
 .row-menu .ghost {
   height: 22px;
@@ -777,7 +800,7 @@ textarea::placeholder,
 }
 .column {
   width: 100%;
-  max-width: 760px;
+  max-width: var(--column);
   margin: 0 auto;
 }
 .dock {
@@ -1353,13 +1376,12 @@ pre .hunk {
 }
 .home-inner {
   width: 100%;
-  max-width: 680px;
+  max-width: var(--column);
   margin: auto;
   padding-bottom: 6vh;
 }
 .home h1 {
   font: 650 34px/1.12 var(--display);
-  letter-spacing: -0.035em;
   letter-spacing: -0.01em;
   margin: 0 0 22px;
 }
@@ -1388,11 +1410,18 @@ pre .hunk {
 }
 .starters button {
   width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   padding: 9px 4px;
   border-top: 0.5px solid var(--line-strong);
   text-align: left;
   color: var(--muted);
   font-size: 13.5px;
+}
+.starters button svg {
+  flex: none;
+  color: var(--faint);
 }
 .starters button:hover {
   color: var(--text);
@@ -1644,6 +1673,9 @@ pre .hunk {
   bottom: 44px;
   transform: translateX(-50%);
   z-index: 60;
+  display: flex;
+  gap: 14px;
+  align-items: baseline;
   max-width: min(560px, 80vw);
   padding: 9px 14px;
   border-radius: 10px;
@@ -1804,11 +1836,6 @@ pre .hunk {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.toast {
-  display: flex;
-  gap: 14px;
-  align-items: baseline;
-}
 .dialog.shortcuts {
   width: min(460px, calc(100vw - 48px));
   padding: 20px 22px;
@@ -1909,16 +1936,6 @@ pre .hunk {
   border-style: dashed;
   background: none;
 }
-.starters button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.starters button svg {
-  flex: none;
-  color: var(--faint);
-}
-
 /* ---- library ---------------------------------------------------------------- */
 .dialog.library {
   width: min(680px, calc(100vw - 48px));

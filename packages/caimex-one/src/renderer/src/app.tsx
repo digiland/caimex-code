@@ -448,12 +448,15 @@ function Shell(props: { api: Api; reconnect: () => void }) {
               <h2>Delete “{ws.threadTitle(session().id)}”?</h2>
               <p>The conversation is removed for good. Files it made stay where they are.</p>
               <div class="dialog-actions">
-                <button class="button quiet" onClick={() => setDeleting(undefined)}>
+                <button
+                  class="button quiet"
+                  ref={(element) => queueMicrotask(() => element.focus())}
+                  onClick={() => setDeleting(undefined)}
+                >
                   Keep it
                 </button>
                 <button
                   class="button danger"
-                  ref={(element) => queueMicrotask(() => element.focus())}
                   onClick={() => {
                     void ws.remove(session().id)
                     setDeleting(undefined)
