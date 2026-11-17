@@ -12,6 +12,11 @@ contextBridge.exposeInMainWorld("caimex", {
   theme: {
     get: () => ipcRenderer.invoke("theme:get"),
     set: (theme: string) => ipcRenderer.invoke("theme:set", theme),
+    onChange: (listener: (theme: string) => void) => {
+      const wrapped = (_event: unknown, theme: string) => listener(theme)
+      ipcRenderer.on("theme:changed", wrapped)
+      return () => void ipcRenderer.removeListener("theme:changed", wrapped)
+    },
   },
   themes: {
     get: () => ipcRenderer.invoke("themes:get"),
@@ -55,6 +60,11 @@ contextBridge.exposeInMainWorld("caimex", {
   tools: {
     get: () => ipcRenderer.invoke("tools:get"),
     set: (id: string, on: boolean) => ipcRenderer.invoke("tools:set", id, on),
+  },
+  permissions: {
+    get: () => ipcRenderer.invoke("permissions:get"),
+    open: (name: string) => ipcRenderer.invoke("permissions:open", name),
+    ask: (name: string) => ipcRenderer.invoke("permissions:ask", name),
   },
   feedback: {
     session: (sessionID: string) => ipcRenderer.invoke("feedback:session", sessionID),

@@ -1,13 +1,15 @@
 import { createEffect, createResource, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js"
-import { createApi, type Agent, type Api, type Connection, type OwnAgent, type Session } from "./api"
+import { createApi, type Agent, type Api, type Connection, type OwnAgent, type Session, type Theme } from "./api"
 import { AgentEditorPage } from "./components/agents"
 import { AgentStage, nameOf } from "./components/agents-page"
 import { Composer } from "./components/composer"
 import { AccessPicker, ModelPicker } from "./components/pickers"
 import { Home } from "./components/home"
 import { Settings } from "./components/settings"
+import { SignInDialog, SignInScreen } from "./components/sign-in"
 import { prefs } from "./prefs"
 import { ImageStudio } from "./components/images"
+import { Browse, type BrowseTab } from "./components/browse"
 import { Library, type LibraryTab } from "./components/library"
 import { Palette } from "./components/palette"
 import { Panel } from "./components/panel"
@@ -16,6 +18,7 @@ import { Thread } from "./components/thread"
 import { compact, money, tidyPath } from "./format"
 import { Icon } from "./icons"
 import { roleLabel } from "./threads"
+import { chooseAppearance } from "./themes"
 import { createWorkspace, NEW, type Workspace } from "./workspace"
 
 const SHORTCUTS: [string, string][] = [
@@ -97,6 +100,9 @@ export function App() {
 
 function Shell(props: { api: Api; reconnect: () => void }) {
   const ws = createWorkspace(() => props.api, props.reconnect)
+  // Signed out, and not "Not now": the welcome screen covers the window and carries the
+  // sign-in itself; otherwise a sign-in shows as a dialog over the app.
+  const gate = () => ws.signedIn() === false && !ws.signInSkipped()
   const [sidebarOpen, setSidebarOpen] = createSignal(remembered("one.sidebar", true))
   const [panelOpen, setPanelOpen] = createSignal(remembered("one.panel", false))
   const [paletteOpen, setPaletteOpen] = createSignal(false)
@@ -104,8 +110,16 @@ function Shell(props: { api: Api; reconnect: () => void }) {
   const [deleting, setDeleting] = createSignal<Session>()
   const [shortcutsOpen, setShortcutsOpen] = createSignal(false)
   const [libraryOpen, setLibraryOpenSignal] = createSignal(false)
+  const [browse, setBrowse] = createSignal<BrowseTab>()
   const [libraryTab, setLibraryTab] = createSignal<LibraryTab>()
   const [agentEdit, setAgentEdit] = createSignal<{ agent?: OwnAgent; base?: Agent }>()
+  // Light, dark or match macOS, reachable without opening Settings. Kept here so the
+  // sidebar's button and Settings always show the same answer.
+  const [theme, setTheme] = createSignal<Theme>("system")
+  const setAppearance = (next: Theme) => {
+    setTheme(next)
+    void chooseAppearance(next)
+  }
   // Agents are made and changed on the Agents page, never in a dialog.
   const editAgent = (start: { agent?: OwnAgent; base?: Agent }) => {
     ws.setTab("agents")
@@ -121,6 +135,14 @@ function Shell(props: { api: Api; reconnect: () => void }) {
   const preview = (path: string) => {
     setPanelOpen(true)
     setFocus({ path, at: Date.now() })
+  }
+  // From Artifacts: go to the thread that made it, with its Made panel already open.
+  const openFromBrowse = (session: Session, path?: string) => {
+    setBrowse(undefined)
+    ws.select(session.id)
+    if (!path) return
+    setPanelOpen(true)
+    queueMicrotask(() => setFocus({ path, at: Date.now() }))
   }
   const openStudio = async (start?: string) => {
     const open = ws.current()
@@ -138,13 +160,20 @@ function Shell(props: { api: Api; reconnect: () => void }) {
   createEffect(on(ws.sideAt, (at) => at && setPanelOpen(true), { defer: true }))
 
   onMount(() => {
+    void window.caimex.theme.get().then(setTheme)
+    onCleanup(window.caimex.theme.onChange(setTheme))
+  })
+
+  onMount(() => {
     const onKey = (event: KeyboardEvent) => {
       const command = event.metaKey || event.ctrlKey
       if (event.key === "Escape") {
         if (ws.confirming()) return ws.confirm(undefined)
+        if (ws.signInFlow()) return ws.closeSignIn()
         if (shortcutsOpen()) return setShortcutsOpen(false)
         if (studio()) return setStudio(undefined)
         if (libraryOpen()) return setLibraryOpen(false)
+        if (browse()) return setBrowse(undefined)
         if (settingsOpen()) return setSettingsOpen(false)
         if (paletteOpen() || deleting()) return
         const id = ws.selected()
@@ -193,6 +222,9 @@ function Shell(props: { api: Api; reconnect: () => void }) {
         <Show when={sidebarOpen()}>
           <Sidebar
             ws={ws}
+            theme={theme()}
+            onTheme={setAppearance}
+            onBrowse={setBrowse}
             onSettings={() => setSettingsOpen(true)}
             onPalette={() => setPaletteOpen(true)}
             onLibrary={(tab) => setLibraryOpen(true, tab)}
@@ -325,6 +357,16 @@ function Shell(props: { api: Api; reconnect: () => void }) {
       </div>
       <StatusBar ws={ws} />
 
+      <Show when={gate()}>
+        <SignInScreen
+          ws={ws}
+          onConnections={() => {
+            ws.skipSignIn()
+            setLibraryOpen(true, "connections")
+          }}
+        />
+      </Show>
+
       <Show when={ws.notice()}>
         <div class="toast" role="status">
           {ws.notice()!.text}
@@ -381,6 +423,11 @@ function Shell(props: { api: Api; reconnect: () => void }) {
           />
         )}
       </Show>
+      <Show when={browse()}>
+        {(tab) => (
+          <Browse ws={ws} api={props.api} start={tab()} onClose={() => setBrowse(undefined)} onOpen={openFromBrowse} />
+        )}
+      </Show>
       <Show when={libraryOpen()}>
         <Library
           api={props.api}
@@ -415,6 +462,9 @@ function Shell(props: { api: Api; reconnect: () => void }) {
             </dl>
           </div>
         </div>
+      </Show>
+      <Show when={ws.signInFlow() && !gate()}>
+        <SignInDialog ws={ws} onConnections={() => setLibraryOpen(true, "connections")} />
       </Show>
       <Show when={ws.confirming()}>
         {(ask) => (
@@ -453,12 +503,15 @@ function Shell(props: { api: Api; reconnect: () => void }) {
               <h2>Delete “{ws.threadTitle(session().id)}”?</h2>
               <p>The conversation is removed for good. Files it made stay where they are.</p>
               <div class="dialog-actions">
-                <button class="button quiet" onClick={() => setDeleting(undefined)}>
+                <button
+                  class="button quiet"
+                  ref={(element) => queueMicrotask(() => element.focus())}
+                  onClick={() => setDeleting(undefined)}
+                >
                   Keep it
                 </button>
                 <button
                   class="button danger"
-                  ref={(element) => queueMicrotask(() => element.focus())}
                   onClick={() => {
                     void ws.remove(session().id)
                     setDeleting(undefined)

@@ -53,10 +53,9 @@ export function DictationSettingsPage() {
     <Show when={current()} fallback={<p class="lib-hint">Loading…</p>}>
       {(chosen) => (
         <>
-          <h3>Dictation</h3>
           <p class="pref-intro">
-            Type by talking, in Caimex One. Hold ⌥Space and talk, or press it to start and again to finish; the mic in
-            the message box does the same. The words appear as you speak and land where the cursor is. Esc cancels.
+            Hold ⌥Space and talk, or press it to start and again to finish; the mic in the message box does the same.
+            The words appear as you speak and land where the cursor is. Esc cancels.
           </p>
           <h3>How it writes</h3>
           <div class="style-choices" role="radiogroup">

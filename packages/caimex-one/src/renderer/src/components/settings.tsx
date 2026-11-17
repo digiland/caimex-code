@@ -1,10 +1,22 @@
-import { createEffect, createMemo, createResource, createSignal, For, Match, Show, Switch, type JSX } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createResource,
+  createSignal,
+  For,
+  Match,
+  onCleanup,
+  onMount,
+  Show,
+  Switch,
+  type JSX,
+} from "solid-js"
 import { ACCESS } from "../access"
-import type { CustomTheme, Theme } from "../api"
+import type { CustomTheme, PermissionState, Theme } from "../api"
 import { Icon } from "../icons"
 import { DictationSettingsPage } from "./dictation-settings"
 import { RatingsSettingsPage, ToolsSettingsPage } from "./tools-settings"
-import { applyTheme, appearanceOf, PRESETS, themes } from "../themes"
+import { applyTheme, appearanceOf, chooseAppearance, PRESETS, themes } from "../themes"
 import { tidyPath } from "../format"
 import { prefs, setPref, type Prefs } from "../prefs"
 import { pickableRoles, roleLabel } from "../threads"
@@ -14,17 +26,81 @@ import type { Workspace } from "../workspace"
 // anything that belongs to the assistant itself (agents, memory, connections) is in the
 // Library, and this page points there rather than repeating it.
 
-type Section = "general" | "appearance" | "dictation" | "voice" | "tools" | "ratings" | "account" | "about"
-const SECTIONS: [Section, string][] = [
-  ["general", "General"],
-  ["appearance", "Appearance"],
-  ["dictation", "Dictation"],
-  ["voice", "Voice"],
-  ["tools", "Tools"],
-  ["ratings", "Ratings"],
-  ["account", "Account"],
-  ["about", "About"],
+type Section = "general" | "appearance" | "dictation" | "voice" | "tools" | "ratings" | "permissions" | "account" | "about"
+
+// Grouped so nine pages read as four small ones. The Library links below go to the
+// other panels, and say so.
+const GROUPS: { title: string; sections: [Section, string][] }[] = [
+  {
+    title: "App",
+    sections: [
+      ["general", "General"],
+      ["appearance", "Appearance"],
+    ],
+  },
+  {
+    title: "Voice",
+    sections: [
+      ["dictation", "Dictation"],
+      ["voice", "Voice"],
+    ],
+  },
+  {
+    title: "Assistant",
+    sections: [
+      ["tools", "Tools"],
+      ["ratings", "Ratings"],
+    ],
+  },
+  {
+    title: "System",
+    sections: [
+      ["permissions", "Permissions"],
+      ["account", "Account"],
+      ["about", "About"],
+    ],
+  },
 ]
+
+// Each page says what it is for in one line, so the rows below need no preamble.
+const PAGES: Record<Section, { title: string; note: string }> = {
+  general: {
+    title: "General",
+    note: "How messages are sent, how new chats begin, and how much of the work the transcript keeps.",
+  },
+  appearance: {
+    title: "Appearance",
+    note: "Light or dark, text size, and the colours everything is drawn in.",
+  },
+  dictation: {
+    title: "Dictation",
+    note: "Type by talking anywhere in Caimex One, and teach it the words you use.",
+  },
+  voice: {
+    title: "Voice",
+    note: "How it sounds when it talks back, and which live-call models are ready.",
+  },
+  tools: {
+    title: "Tools",
+    note: "What it may use at all. An access level in a thread decides what it may do with them.",
+  },
+  ratings: {
+    title: "Ratings",
+    note: "The replies you marked good or bad, kept on this Mac.",
+  },
+  permissions: {
+    title: "Permissions",
+    note: "What macOS lets Caimex One do, and where to change it.",
+  },
+  account: {
+    title: "Account",
+    note: "Your Caimex sign-in, shared with the caimex command line and Caimex Code.",
+  },
+  about: {
+    title: "About",
+    note: "Versions, and where its work runs.",
+  },
+}
 const THEMES: [Theme, string][] = [
   ["system", "Match macOS"],
   ["light", "Light"],
@@ -63,20 +139,37 @@ export function Settings(props: {
       >
         <nav class="settings-nav">
           <h2>Settings</h2>
-          <For each={SECTIONS}>
-            {([id, label]) => (
-              <button classList={{ current: section() === id }} onClick={() => setSection(id)}>
-                {label}
-              </button>
+          <For each={GROUPS}>
+            {(group) => (
+              <div class="settings-group">
+                <span class="settings-group-title">{group.title}</span>
+                <For each={group.sections}>
+                  {([id, label]) => (
+                    <button classList={{ current: section() === id }} onClick={() => setSection(id)}>
+                      {label}
+                    </button>
+                  )}
+                </For>
+              </div>
             )}
           </For>
           <div class="settings-nav-foot">
+            <span class="settings-group-title">Library</span>
             <button onClick={() => props.onLibrary("agents")}>Agents…</button>
             <button onClick={() => props.onLibrary("connections")}>Connections…</button>
             <button onClick={() => props.onLibrary("memory")}>Memory…</button>
           </div>
         </nav>
         <div class="settings-body">
+          <header class="settings-head">
+            <div>
+              <h1 class="settings-title">{PAGES[section()].title}</h1>
+              <p class="settings-note">{PAGES[section()].note}</p>
+            </div>
+            <button class="ghost" title="Close (Esc)" onClick={props.onClose}>
+              <Icon name="close" size={14} />
+            </button>
+          </header>
           <Switch>
             <Match when={section() === "general"}>
               <General ws={props.ws} />
@@ -95,6 +188,9 @@ export function Settings(props: {
             </Match>
             <Match when={section() === "ratings"}>
               <RatingsSettingsPage />
+            </Match>
+            <Match when={section() === "permissions"}>
+              <Permissions />
             </Match>
             <Match when={section() === "account"}>
               <Account ws={props.ws} onConnections={() => props.onLibrary("connections")} />
@@ -155,7 +251,6 @@ function General(props: { ws: Workspace }) {
   const roles = createMemo(() => pickableRoles(props.ws.catalog().agents))
   return (
     <>
-      <h3>General</h3>
       <Row label="Send a message with" hint="The other key adds a new line.">
         <Choice
           value={prefs.sendWith}
@@ -228,18 +323,23 @@ function General(props: { ws: Workspace }) {
 function Appearance() {
   const [theme, { refetch }] = createResource(() => window.caimex.theme.get())
   const [editing, setEditing] = createSignal<CustomTheme>()
+  // The sidebar's appearance button can change this while the page is open.
+  onMount(() => onCleanup(window.caimex.theme.onChange(() => void refetch())))
   const active = () => themes().active
   return (
     <>
-      <h3>Appearance</h3>
       <Row
         label="Light or dark"
-        hint={active() ? `${active()!.name} is a ${appearanceOf(active()!)} theme, so it decides while it's on.` : undefined}
+        hint={
+          active()
+            ? `${active()!.name} is a ${appearanceOf(active()!)} theme and decides the colours. Picking one of these leaves it and goes back to Caimex.`
+            : undefined
+        }
       >
         <Choice
           value={theme.error ? "system" : (theme.latest ?? "system")}
           options={THEMES}
-          onPick={(value) => void window.caimex.theme.set(value).then(() => refetch())}
+          onPick={(value) => void chooseAppearance(value).then(() => refetch())}
         />
       </Row>
       <Row label="Text size">
@@ -503,12 +603,104 @@ function Voice(props: { ws: Workspace; onConnections: () => void }) {
   )
 }
 
+const PERMISSION_TEXT: Record<PermissionState, string> = {
+  granted: "On",
+  denied: "Off",
+  "not-determined": "Not asked yet",
+  restricted: "Blocked by macOS",
+  unknown: "Unknown",
+}
+
+// macOS owns these switches: the app can read them, ask for the microphone, and send the
+// person to the pane where the rest are changed. The status is re-read on focus, because
+// that is when someone comes back from System Settings.
+function Permissions() {
+  const [state, { refetch }] = createResource(() => window.caimex.permissions.get())
+  onMount(() => {
+    const again = () => void refetch()
+    window.addEventListener("focus", again)
+    onCleanup(() => window.removeEventListener("focus", again))
+  })
+  const value = (name: "microphone" | "screen" | "accessibility") => (state.error ? undefined : state.latest?.[name])
+  const open = (name: "microphone" | "accessibility" | "screen" | "notifications") =>
+    void window.caimex.permissions.open(name)
+  const ask = async (name: "microphone" | "accessibility") => {
+    await window.caimex.permissions.ask(name)
+    void refetch()
+  }
+  return (
+    <>
+      <p class="pref-intro">
+        macOS asks once for each of these, and only System Settings can change them afterwards. This page reads the
+        same switches and checks again when you come back.
+      </p>
+      <Permission
+        label="Microphone"
+        hint="Dictation (⌥Space) and voice. Asking shows the system prompt."
+        state={value("microphone")}
+        onAsk={() => void ask("microphone")}
+        onOpen={() => open("microphone")}
+      />
+      <Permission
+        label="Accessibility"
+        hint="Lets Caimex One paste dictation into other apps; without it, you paste it yourself."
+        state={value("accessibility")}
+        onOpen={() => open("accessibility")}
+      />
+      <Permission
+        label="Screen recording"
+        hint="For showing the screen or a window in a thread."
+        state={value("screen")}
+        onOpen={() => open("screen")}
+      />
+      <Row label="Notifications" hint="If its notifications don't appear, they may be off in System Settings.">
+        <button class="button" onClick={() => open("notifications")}>
+          System Settings
+        </button>
+      </Row>
+    </>
+  )
+}
+
+function Permission(props: {
+  label: string
+  hint: string
+  state?: PermissionState
+  onAsk?: () => void
+  onOpen: () => void
+}) {
+  return (
+    <Row label={props.label} hint={props.hint}>
+      <div class="pref-actions">
+        <span class="pref-value" classList={{ good: props.state === "granted" }}>
+          {props.state ? PERMISSION_TEXT[props.state] : "…"}
+        </span>
+        <Show when={props.onAsk && props.state === "not-determined"}>
+          <button class="button quiet" onClick={props.onAsk}>
+            Ask
+          </button>
+        </Show>
+        <button class="button" onClick={props.onOpen}>
+          System Settings
+        </button>
+      </div>
+    </Row>
+  )
+}
+
 function Account(props: { ws: Workspace; onConnections: () => void }) {
   return (
     <>
-      <h3>Caimex account</h3>
       <Row
-        label={props.ws.signedIn() ? "Signed in" : props.ws.signedIn() === false ? "Not signed in" : "Checking…"}
+        label={
+          props.ws.signedIn()
+            ? props.ws.account()?.label
+              ? `Signed in as ${props.ws.account()!.label}`
+              : "Signed in"
+            : props.ws.signedIn() === false
+              ? "Not signed in"
+              : "Checking…"
+        }
         hint="Your Caimex sign-in is shared with the caimex command line and Caimex Code."
       >
         <Show when={props.ws.signedIn() === false}>
@@ -516,6 +708,16 @@ function Account(props: { ws: Workspace; onConnections: () => void }) {
             Sign in
           </button>
         </Show>
+        <Show when={props.ws.signedIn() && props.ws.account()?.ids.length}>
+          <button class="button" onClick={() => props.ws.signOut()}>
+            Sign out
+          </button>
+        </Show>
+      </Row>
+      <Row label="Manage your account" hint="Plan, usage and billing, on caimex.ai.">
+        <button class="button" onClick={() => void window.caimex.openExternal("https://caimex.ai")}>
+          Open caimex.ai
+        </button>
       </Row>
       <Row label="Other accounts" hint="OpenAI, Anthropic, xAI (Grok), Google and more, for their models and voices.">
         <button class="button" onClick={props.onConnections}>
@@ -530,7 +732,6 @@ function About(props: { ws: Workspace }) {
   const [app] = createResource(() => window.caimex.info())
   return (
     <>
-      <h3>About</h3>
       <Row label="Caimex One">
         <span class="pref-value">{app.error ? "" : app.latest?.version}</span>
       </Row>

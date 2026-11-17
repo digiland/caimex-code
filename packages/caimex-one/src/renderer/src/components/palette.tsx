@@ -2,6 +2,7 @@ import { createMemo, createResource, createSignal, For, onMount, Show } from "so
 import { matches, relativeTime } from "../format"
 import { Icon, type IconName } from "../icons"
 import { pickableRoles, roleLabel } from "../threads"
+import { chooseAppearance } from "../themes"
 import { NEW, type Workspace } from "../workspace"
 
 type Entry = {
@@ -37,20 +38,20 @@ export function Palette(props: {
     const list: Entry[] = [
       { id: "new", label: "New thread", icon: "plus", group: "Do", run: () => ws.select(NEW) },
       { id: "settings", label: "Settings", icon: "gear", group: "Do", run: props.onSettings },
-      { id: "shortcuts", label: "Keyboard shortcuts", icon: "search", group: "Do", run: props.onShortcuts },
-      { id: "library", label: "Connections, skills and memory", icon: "spark", group: "Do", run: props.onLibrary },
+      { id: "shortcuts", label: "Keyboard shortcuts", icon: "keyboard", group: "Do", run: props.onShortcuts },
+      { id: "library", label: "Connections, skills and memory", icon: "plug", group: "Do", run: props.onLibrary },
     ]
-    for (const [theme, label] of [
-      ["light", "Use light appearance"],
-      ["dark", "Use dark appearance"],
-      ["system", "Match macOS appearance"],
+    for (const [theme, label, icon] of [
+      ["light", "Use light appearance", "sun"],
+      ["dark", "Use dark appearance", "moon"],
+      ["system", "Match macOS appearance", "monitor"],
     ] as const)
       list.push({
         id: `theme:${theme}`,
         label,
-        icon: "gear",
+        icon,
         group: "Do",
-        run: () => void window.caimex.theme.set(theme),
+        run: () => void chooseAppearance(theme),
       })
     if (current) {
       list.push(

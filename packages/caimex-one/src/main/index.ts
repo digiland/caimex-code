@@ -24,6 +24,7 @@ import { registerSchedules } from "./schedules"
 import { registerTools } from "./tools"
 import { registerSecrets } from "./secrets"
 import { registerDictation } from "./dictation"
+import { registerPermissions } from "./permissions"
 
 // Set before ready so userData, the single-instance lock and the Dock label are this
 // app's own. Dev runs get a separate name so they never contend with an installed build.
@@ -143,6 +144,7 @@ registerSecrets()
 registerFeedback()
 registerTools()
 registerSchedules()
+registerPermissions()
 registerDictation({
   mainWindow: () => window,
   // The overlay is the same page, told by its hash to be the overlay.
@@ -179,6 +181,8 @@ ipcMain.handle("theme:set", (_event, theme: unknown) => {
   applyTheme(theme)
   mkdirSync(app.getPath("userData"), { recursive: true })
   writeFileSync(themeFile(), JSON.stringify({ theme }))
+  // Every window showing an appearance control follows the one that changed it.
+  window?.webContents.send("theme:changed", theme)
 })
 ipcMain.handle("app:info", () => ({ version: app.getVersion(), packaged: app.isPackaged }))
 ipcMain.handle("fs:exists", (_event, path: unknown) => typeof path === "string" && isAbsolute(path) && existsSync(path))

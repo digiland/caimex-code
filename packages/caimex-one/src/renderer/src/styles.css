@@ -83,6 +83,9 @@
   --display: -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
   --mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
   --radius: 12px;
+  /* The reading column, shared by a thread and the start page so the box doesn't
+     change width when the first message is sent. */
+  --column: 760px;
 }
 @media (prefers-color-scheme: light) {
   :root {
@@ -95,7 +98,8 @@
     --line-strong: rgba(0, 0, 0, 0.16);
     --text: #0f1115;
     --muted: #5f646b;
-    --faint: #878c94;
+    /* 4.68:1 on --side and 4.98:1 on white: the old #878c94 was 3.18:1 at 11.5–13px */
+    --faint: #6b7079;
     --mint-ink: #08966b;
     --link: #072c88;
     --primary: #0d1526;
@@ -542,6 +546,36 @@ pre {
   flex-direction: column;
   gap: 8px;
 }
+/* What a chat sidebar offers above its threads: the four actions, then the list. */
+.sidebar-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.sidebar-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 13.5px;
+  text-align: left;
+}
+.sidebar-menu-row svg {
+  flex: none;
+  color: var(--faint);
+}
+.sidebar-menu-row:hover,
+.sidebar-menu-row.on,
+.sidebar-menu-row.current {
+  background: var(--hover);
+  color: var(--text);
+}
+.sidebar-menu-row kbd {
+  margin-left: auto;
+}
 .new-thread {
   display: flex;
   align-items: center;
@@ -658,12 +692,31 @@ textarea::placeholder,
   flex: none;
 }
 .row:hover .row-menu,
+.row:focus-within .row-menu,
 .row-menu:has([aria-expanded="true"]) {
   display: inline-flex;
 }
 .row:hover .row-age,
+.row:focus-within .row-age,
 .row:has([aria-expanded="true"]) .row-age {
   display: none;
+}
+/* The title is the keyboard target: Enter opens the thread, and the row menu stays
+   visible (and reachable) while focus is inside the row. */
+.row-open {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  text-align: left;
+  border-radius: 4px;
+}
+.row-open:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.row-open .row-title {
+  flex: 1;
+  min-width: 0;
 }
 .row-menu .ghost {
   height: 22px;
@@ -686,7 +739,8 @@ textarea::placeholder,
 }
 .sidebar-foot {
   display: flex;
-  gap: 4px;
+  align-items: center;
+  gap: 2px;
   padding: 8px 10px;
   border-top: 0.5px solid var(--line-strong);
 }
@@ -777,7 +831,7 @@ textarea::placeholder,
 }
 .column {
   width: 100%;
-  max-width: 760px;
+  max-width: var(--column);
   margin: 0 auto;
 }
 .dock {
@@ -1353,13 +1407,12 @@ pre .hunk {
 }
 .home-inner {
   width: 100%;
-  max-width: 680px;
+  max-width: var(--column);
   margin: auto;
   padding-bottom: 6vh;
 }
 .home h1 {
   font: 650 34px/1.12 var(--display);
-  letter-spacing: -0.035em;
   letter-spacing: -0.01em;
   margin: 0 0 22px;
 }
@@ -1388,11 +1441,18 @@ pre .hunk {
 }
 .starters button {
   width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   padding: 9px 4px;
   border-top: 0.5px solid var(--line-strong);
   text-align: left;
   color: var(--muted);
   font-size: 13.5px;
+}
+.starters button svg {
+  flex: none;
+  color: var(--faint);
 }
 .starters button:hover {
   color: var(--text);
@@ -1496,6 +1556,78 @@ pre .hunk {
 }
 .preview-code pre {
   margin: 0;
+}
+
+/* ---- terminal ---------------------------------------------------------------- */
+/* The shell fills the panel: no padding of its own, no second scrollbar. */
+.panel-body.terminal {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+}
+.terminal-slot {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+.terminal-slot.hidden {
+  display: none;
+}
+.terminal {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.terminal-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 30px;
+  padding: 0 6px 0 10px;
+  border-bottom: 0.5px solid var(--line);
+}
+.terminal-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--faint);
+}
+.terminal-bar .ghost {
+  height: 22px;
+  padding: 0 7px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.terminal-session {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.terminal-note {
+  margin: 0;
+  padding: 6px 10px 0;
+  font-size: 11.5px;
+  color: var(--faint);
+}
+.terminal-note.bad {
+  color: var(--run);
+}
+.terminal-note .link {
+  margin-left: 6px;
+}
+.terminal-host {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 6px 0 6px 8px;
 }
 
 /* ---- status bar -------------------------------------------------------------- */
@@ -1644,6 +1776,9 @@ pre .hunk {
   bottom: 44px;
   transform: translateX(-50%);
   z-index: 60;
+  display: flex;
+  gap: 14px;
+  align-items: baseline;
   max-width: min(560px, 80vw);
   padding: 9px 14px;
   border-radius: 10px;
@@ -1661,13 +1796,17 @@ pre .hunk {
   .starters {
     grid-template-columns: 1fr;
   }
+}
+/* Below this the side panel would squeeze the thread to a ribbon (sidebar + panel
+   leave it under ~400px), so it floats over the thread instead. */
+@media (max-width: 1180px) {
   .panel {
     position: absolute;
     right: 0;
     top: 0;
     bottom: 26px;
     z-index: 20;
-    width: min(440px, 88vw);
+    width: min(460px, 88vw);
     box-shadow: var(--shadow);
   }
 }
@@ -1804,11 +1943,6 @@ pre .hunk {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.toast {
-  display: flex;
-  gap: 14px;
-  align-items: baseline;
-}
 .dialog.shortcuts {
   width: min(460px, calc(100vw - 48px));
   padding: 20px 22px;
@@ -1909,14 +2043,93 @@ pre .hunk {
   border-style: dashed;
   background: none;
 }
-.starters button {
+/* ---- browse: artifacts and projects ------------------------------------------ */
+.artifacts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 10px;
+}
+.artifact-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 7px;
+  border-radius: 10px;
+  border: 0.5px solid var(--line-strong);
+  text-align: left;
+}
+.artifact-card:hover {
+  background: var(--hover);
+}
+.artifact-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 96px;
+  margin-bottom: 5px;
+  border-radius: 7px;
+  background: var(--side);
+  color: var(--faint);
+  overflow: hidden;
+}
+.artifact-preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.artifact-name {
+  font-size: 12.5px;
+}
+.artifact-where {
+  font-size: 11px;
+  color: var(--faint);
+}
+.folder-list {
+  display: flex;
+  flex-direction: column;
+}
+.folder-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 8px;
+  padding-right: 4px;
+}
+.folder-row:hover {
+  background: var(--hover);
+}
+.folder-open {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex: 1;
+  min-width: 0;
+  padding: 9px 8px;
+  text-align: left;
 }
-.starters button svg {
+.folder-open svg {
   flex: none;
   color: var(--faint);
+}
+.folder-name {
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+.folder-path {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folder-age {
+  font-size: 11.5px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---- library ---------------------------------------------------------------- */
@@ -2101,17 +2314,35 @@ pre .hunk {
 }
 .made-frame {
   position: relative;
-  height: 120px;
+  display: block;
+  aspect-ratio: 16 / 10;
   overflow: hidden;
   background: #fff;
   pointer-events: none;
 }
 .made-frame iframe {
   width: 1280px;
-  height: 960px;
+  height: 800px;
   border: 0;
-  transform: scale(0.16);
   transform-origin: 0 0;
+  transition: opacity 0.2s;
+}
+.made-frame.loading {
+  background: linear-gradient(100deg, var(--raised) 30%, var(--hover) 50%, var(--raised) 70%) 0 0 / 300% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+.made-frame.loading iframe {
+  opacity: 0;
+}
+@keyframes shimmer {
+  to {
+    background-position: -150% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .made-frame.loading {
+    animation: none;
+  }
 }
 .made-name {
   padding: 7px 10px;
@@ -2632,18 +2863,18 @@ select.field {
 
 /* ---- settings ------------------------------------------------------------------ */
 .dialog.settings-page {
-  width: min(820px, calc(100vw - 48px));
-  height: min(620px, calc(100vh - 120px));
+  width: min(880px, calc(100vw - 48px));
+  height: min(640px, calc(100vh - 120px));
   display: grid;
-  grid-template-columns: 190px 1fr;
+  grid-template-columns: 200px 1fr;
   overflow: hidden;
   padding: 0;
 }
 .settings-nav {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 18px 10px;
+  gap: 0;
+  padding: 16px 10px 14px;
   background: var(--side);
   border-right: 0.5px solid var(--line-strong);
 }
@@ -2651,8 +2882,23 @@ select.field {
   margin: 0 8px 12px;
   font-size: 15px;
 }
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 0 8px;
+}
+/* Small caps say "this is a group"; the buttons under them are what you click. */
+.settings-group-title {
+  margin: 2px 10px 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
 .settings-nav button {
-  height: 32px;
+  height: 30px;
   padding: 0 10px;
   border-radius: 7px;
   text-align: left;
@@ -2681,20 +2927,42 @@ select.field {
 }
 .settings-body {
   overflow-y: auto;
-  padding: 10px 26px 26px;
+  padding: 0 28px 26px;
+}
+.settings-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 22px 0 14px;
+  margin-bottom: 4px;
+  border-bottom: 0.5px solid var(--line-strong);
+}
+.settings-title {
+  margin: 0;
+  font: 600 20px/1.25 var(--display);
+  letter-spacing: -0.01em;
+}
+.settings-note {
+  margin: 5px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
+  max-width: 62ch;
 }
 .settings-body h3 {
-  margin: 20px 0 6px;
-  font-size: 12.5px;
+  margin: 22px 0 4px;
+  font-size: 10.5px;
   font-weight: 600;
-  color: var(--muted);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
 }
 .pref {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
   gap: 24px;
-  padding: 12px 0;
+  padding: 13px 0;
   border-bottom: 0.5px solid var(--line-strong);
 }
 .pref-text {
@@ -2703,6 +2971,7 @@ select.field {
   gap: 2px;
   flex: 1 0 200px;
   min-width: 0;
+  padding-top: 1px;
 }
 .pref-label {
   font-size: 13.5px;
@@ -2710,13 +2979,21 @@ select.field {
 .pref-hint {
   font-size: 12px;
   color: var(--faint);
+  max-width: 56ch;
 }
 .pref-control {
   flex: 0 1 auto;
   min-width: 0;
-  max-width: 62%;
+  max-width: 58%;
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+}
+.pref-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 .pref-value {
   font-size: 13px;
@@ -3170,10 +3447,6 @@ select.field {
 }
 
 /* ---- sidebar foot, archived ----------------------------------------------------- */
-.sidebar-foot {
-  align-items: center;
-  gap: 2px;
-}
 .account-chip {
   flex: 1;
   min-width: 0;
@@ -4290,4 +4563,329 @@ button.turn-stats[aria-expanded="true"] {
 }
 .schedule-failed {
   color: var(--danger, #d14343);
+}
+
+/* ---- sign-in (components/sign-in.tsx) --------------------------------------------
+   One flow in two frames: the welcome over the whole window while signed out, and a
+   dialog over the app. The code is the one large thing on the page: it is what the
+   person checks against the browser. */
+.button.large {
+  height: 36px;
+  padding: 0 16px;
+  font-size: 13.5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.link-button {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--link);
+  font: inherit;
+  cursor: pointer;
+}
+.link-button:hover {
+  text-decoration: underline;
+}
+.link-button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+.signin-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 48px 24px 24px;
+  background:
+    radial-gradient(900px 420px at 50% -12%, color-mix(in srgb, var(--navy) 22%, transparent), transparent 72%),
+    var(--ground);
+  animation: signin-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.signin-card {
+  width: min(460px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 36px 36px 30px;
+  border-radius: 18px;
+  border: 0.5px solid var(--line-strong);
+  background: var(--raised);
+  box-shadow: var(--shadow);
+}
+.signin-foot {
+  margin: 0;
+  color: var(--faint);
+  font-size: 12px;
+}
+.dialog.signin-dialog {
+  position: relative;
+  width: min(440px, calc(100vw - 48px));
+  padding: 30px 30px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  animation: signin-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.signin-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  color: var(--faint);
+}
+.caimex-mark {
+  flex: none;
+  filter: drop-shadow(0 8px 18px rgba(0, 20, 80, 0.35));
+}
+.signin-body {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 18px;
+}
+.signin-body h1 {
+  margin: 0 0 8px;
+  font: 650 22px/1.2 var(--display);
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+.dialog .signin-body h1 {
+  font-size: 19px;
+}
+.signin-lede {
+  margin: 0;
+  max-width: 360px;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.signin-points {
+  list-style: none;
+  margin: 20px 0 0;
+  padding: 14px 16px;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  text-align: left;
+  border-radius: 10px;
+  background: var(--hover);
+  font-size: 13px;
+  color: var(--text);
+}
+.signin-points li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.signin-points svg {
+  flex: none;
+  color: var(--mint-ink);
+}
+.signin-actions {
+  margin-top: 22px;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.signin-alt {
+  margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--faint);
+}
+.signin-code {
+  margin-top: 22px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 14px 20px;
+  border-radius: 12px;
+  border: 0.5px solid var(--line-strong);
+  background: var(--ground);
+  cursor: pointer;
+}
+.signin-code:hover {
+  border-color: var(--focus);
+}
+.signin-code:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.signin-code-text {
+  font: 600 26px/1 var(--mono);
+  letter-spacing: 0.14em;
+  color: var(--text);
+  user-select: text;
+}
+.signin-code-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.signin-waiting {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.signin-left {
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.signin-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--attention);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+.signin-note {
+  margin: 16px 0 0;
+  font-size: 12px;
+  color: var(--faint);
+}
+.signin-site {
+  font-family: var(--mono);
+  color: var(--muted);
+  user-select: text;
+}
+.signin-spinner {
+  margin-top: 22px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2.5px solid var(--line-strong);
+  border-top-color: var(--mint);
+  animation: signin-spin 0.8s linear infinite;
+}
+.signin-check {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  margin-bottom: 14px;
+  background: color-mix(in srgb, var(--mint) 18%, transparent);
+  color: var(--mint-ink);
+  animation: signin-pop 320ms cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+.signin-error {
+  margin: 4px 0 0;
+  max-width: 360px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--del-bg);
+  color: var(--text);
+  font-size: 13px;
+  user-select: text;
+}
+.account-email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@keyframes signin-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+}
+@keyframes signin-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes signin-pop {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .signin-screen,
+  .dialog.signin-dialog,
+  .signin-check,
+  .signin-dot {
+    animation: none;
+  }
+  .signin-spinner {
+    animation-duration: 2.4s;
+  }
+}
+
+/* ---- fitting narrow windows -------------------------------------------------------
+   Every column but the conversation has a fixed width, so the conversation is what
+   gives way. These keep it readable: the agent profile becomes a drawer, and the
+   composer's chips shorten instead of running into each other and the send button. */
+.agent-stage {
+  position: relative;
+}
+.agent-stage.narrow .agent-profile {
+  position: absolute;
+  top: 58px;
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  width: min(320px, 86%);
+  /* --side is see-through for the sidebar's vibrancy; a drawer over text needs a solid face. */
+  background: var(--raised);
+  box-shadow: var(--shadow);
+  animation: drawer-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes drawer-in {
+  from {
+    transform: translateX(16px);
+    opacity: 0;
+  }
+}
+.composer {
+  container: composer / inline-size;
+}
+.composer-bar {
+  min-width: 0;
+}
+.composer-bar .menu {
+  flex: 0 1 auto;
+}
+.composer-bar .menu > .chip {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+/* Narrow box: who and which project keep their icons, the model keeps its name. */
+@container composer (max-width: 520px) {
+  .composer-bar [data-picker="role"] .truncate,
+  .composer-bar [data-picker="access"] .truncate,
+  .composer-bar [data-picker="project"] .truncate {
+    display: none;
+  }
+  .composer-bar .chip .caret {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-stage.narrow .agent-profile {
+    animation: none;
+  }
 }

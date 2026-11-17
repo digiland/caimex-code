@@ -4,8 +4,9 @@ import { highlight } from "../highlight"
 import { Icon } from "../icons"
 import type { Workspace } from "../workspace"
 import { Made } from "./made"
+import { TerminalView } from "./terminal"
 
-type Tab = "made" | "changes" | "files" | "side"
+type Tab = "made" | "changes" | "files" | "side" | "terminal"
 
 // What the thread has touched on disk, and what's in its folder. Closed by default: it
 // opens when the person wants to check the work, not before.
@@ -63,6 +64,12 @@ export function Panel(props: {
     ),
   )
   const [version, setVersion] = createSignal(0)
+  // The shell stays mounted once opened: switching to another tab must not close its
+  // socket and replay the scrollback when coming back.
+  const [openedTerminal, setOpenedTerminal] = createSignal(false)
+  createEffect(() => {
+    if (tab() === "terminal") setOpenedTerminal(true)
+  })
   const [diff, { refetch }] = createResource(
     () => props.session.id,
     async (id) => {
@@ -104,6 +111,9 @@ export function Panel(props: {
           <button role="tab" aria-selected={tab() === "files"} onClick={() => setTab("files")}>
             Files
           </button>
+          <button role="tab" aria-selected={tab() === "terminal"} onClick={() => setTab("terminal")}>
+            Terminal
+          </button>
           <Show when={side()}>
             <button role="tab" aria-selected={tab() === "side"} onClick={() => setTab("side")}>
               Side chat
@@ -122,7 +132,7 @@ export function Panel(props: {
           <Icon name="close" size={14} />
         </button>
       </header>
-      <div class="panel-body">
+      <div class="panel-body" classList={{ terminal: tab() === "terminal" }}>
         <Switch>
           <Match when={tab() === "side" && side()}>
             {(copy) => (
@@ -193,6 +203,11 @@ export function Panel(props: {
             </Show>
           </Match>
         </Switch>
+        <Show when={openedTerminal()}>
+          <div class="terminal-slot" classList={{ hidden: tab() !== "terminal" }}>
+            <TerminalView api={props.api} directory={directory()} visible={tab() === "terminal"} />
+          </div>
+        </Show>
       </div>
     </aside>
   )

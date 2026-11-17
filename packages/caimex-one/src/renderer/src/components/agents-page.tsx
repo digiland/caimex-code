@@ -1,4 +1,4 @@
-import { createMemo, createResource, createSignal, For, Match, Show, Switch, type JSX } from "solid-js"
+import { createMemo, createResource, createSignal, For, Match, onCleanup, Show, Switch, type JSX } from "solid-js"
 import { ACCESS, accessOf, rulesFor, type Access } from "../access"
 import type { Agent, OwnAgent, Session } from "../api"
 import { faceOf, isOwnAgent, portraitURL, reachOf, reachRules, withoutReach, type Reach } from "../avatars"
@@ -120,7 +120,20 @@ export function AgentStage(props: {
 }) {
   const ws = props.ws
   const row = createMemo(() => agentRows(ws).find((item) => item.agent.id === ws.agentFocus()))
-  const [profile, setProfile] = createSignal(true)
+  // The profile is a column beside the conversation when there is room for both, and a
+  // drawer over it when there isn't. Until it is toggled it follows the room: shown when
+  // wide, hidden when narrow, so a narrow window never opens onto a squeezed thread.
+  const [toggled, setToggled] = createSignal<boolean>()
+  const [wide, setWide] = createSignal(true)
+  const profile = () => toggled() ?? wide()
+  const setProfile = (value: boolean) => setToggled(value)
+  let observer: ResizeObserver | undefined
+  const measure = (element: HTMLElement) => {
+    observer?.disconnect()
+    observer = new ResizeObserver(([entry]) => setWide(entry.contentRect.width >= 860))
+    observer.observe(element)
+  }
+  onCleanup(() => observer?.disconnect())
   const open = createMemo(() => {
     const id = ws.agentFocus()
     if (!id) return undefined
@@ -148,7 +161,7 @@ export function AgentStage(props: {
       }
     >
       {(current) => (
-        <div class="agent-stage">
+        <div class="agent-stage" classList={{ narrow: !wide() }} ref={measure}>
           <div class="agent-main">
             <header class="agent-head drag">
               <button class="agent-who nodrag" onClick={() => setProfile(!profile())}>

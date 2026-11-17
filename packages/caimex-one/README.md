@@ -13,6 +13,7 @@ they're with, the way a messaging app lists people.
 
 | Feature | Where | Built on |
 |---|---|---|
+| Sign-in: a welcome screen while signed out, device code shown to check against the browser, cancel/retry, sign out | first run; sidebar account chip; Settings → Account | the service's `caimex` integration (device flow), `components/sign-in.tsx` |
 | Who does the work: Assistant, Planner, Researcher, Analyst, Writer, Ops, your own agents | composer chip | service agents |
 | Your agents (profiles, bots: personality, instructions, model, access) | Library → Agents (⌘L) | `agents` in `~/.config/caimex/opencode.jsonc` |
 | Agents page: every agent like a contact, its conversations, and a profile with personality, access, connectors and skills per agent | Agents tab | the same config; skills and connectors as that agent's permission rules (`skill` + id, `<server>_*`) |

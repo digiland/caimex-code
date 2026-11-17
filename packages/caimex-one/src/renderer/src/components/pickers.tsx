@@ -23,7 +23,7 @@ export function RolePicker(props: { ws: Workspace; value: string | undefined; on
   return (
     <Menu items={items()} onPick={props.onPick} side="up" title="Who does the work (⌘⇧R)" hook="role">
       <Icon name="person" size={14} />
-      {roleLabel(props.value)}
+      <span class="truncate">{roleLabel(props.value)}</span>
       <Icon name="chevron" size={11} class="caret" />
     </Menu>
   )
@@ -86,7 +86,9 @@ export function AccessPicker(props: { ws: Workspace; value: Access; onPick: (acc
       }}
     >
       <Icon name="shield" size={14} />
-      <Show when={props.value !== "standard"}>{accessLabel(props.value)}</Show>
+      <Show when={props.value !== "standard"}>
+        <span class="truncate">{accessLabel(props.value)}</span>
+      </Show>
     </Menu>
   )
 }
@@ -114,6 +116,7 @@ export function ProjectPicker(props: { ws: Workspace }) {
       searchable={props.ws.recentFolders().length > 6}
       placeholder="Find a project"
       title="The project it works in"
+      hook="project"
       onPick={(id) => {
         if (id === "choose") return void props.ws.pickProject()
         props.ws.chooseProject(id)

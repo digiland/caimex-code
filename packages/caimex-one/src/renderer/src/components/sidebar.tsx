@@ -1,20 +1,27 @@
 import { createMemo, createResource, createSignal, For, Show } from "solid-js"
-import type { Session } from "../api"
+import type { Session, Theme } from "../api"
 import { folderName, matches, relativeTime, tidyPath } from "../format"
-import { Icon } from "../icons"
+import { Icon, type IconName } from "../icons"
 import { KINDS } from "../threads"
+import { nextTheme } from "../themes"
 import { NEW, type Workspace } from "../workspace"
 import { AgentList } from "./agents-page"
 import type { LibraryTab } from "./library"
+import type { BrowseTab } from "./browse"
 import { Menu } from "./menu"
 
 const DAY = 86_400_000
 
-// Two tabs, one list each. Threads that want something from you come first, then the
-// ones still working. After that Chat falls into place by when it was last touched and
-// Code by project, which is how people think about code.
+const THEME_NAME: Record<Theme, string> = { system: "Match macOS", light: "Light", dark: "Dark" }
+const THEME_ICON: Record<Theme, IconName> = { system: "monitor", light: "sun", dark: "moon" }
+// Three tabs, one list each (Chat, Code, Agents). Threads that want something from you
+// come first, then the ones still working. After that Chat falls into place by when it
+// was last touched and Code by project, which is how people think about code.
 export function Sidebar(props: {
   ws: Workspace
+  theme: Theme
+  onTheme: (theme: Theme) => void
+  onBrowse: (tab: BrowseTab) => void
   onSettings: () => void
   onPalette: () => void
   onLibrary: (tab?: LibraryTab) => void
@@ -23,6 +30,9 @@ export function Sidebar(props: {
 }) {
   const ws = props.ws
   const [query, setQuery] = createSignal("")
+  // Search is a row in the menu; the field appears under it when it is asked for.
+  const [searching, setSearching] = createSignal(false)
+  let searchInput: HTMLInputElement | undefined
   const [renaming, setRenaming] = createSignal<string>()
   const [showArchived, setShowArchived] = createSignal(false)
   const [archived, { refetch: refetchArchived }] = createResource(
@@ -132,22 +142,59 @@ export function Sidebar(props: {
       <Show when={ws.tab() !== "agents"} fallback={<AgentList ws={ws} onNew={props.onNewAgent} />}>
         <>
           <div class="sidebar-head">
-            <button class="new-thread" classList={{ current: ws.selected() === NEW }} onClick={() => ws.select(NEW)}>
-              <Icon name="plus" size={15} />
-              {ws.tab() === "code" ? "New code thread" : "New chat"}
-              <kbd>⌘N</kbd>
-            </button>
-            <label class="search">
-              <Icon name="search" size={14} />
-              <input
-                placeholder={ws.tab() === "code" ? "Find a code thread" : "Find a chat"}
-                value={query()}
-                onInput={(event) => setQuery(event.currentTarget.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") setQuery("")
+            <nav class="sidebar-menu" aria-label="Chat">
+              <button
+                class="sidebar-menu-row"
+                classList={{ current: ws.selected() === NEW }}
+                onClick={() => ws.select(NEW)}
+              >
+                <Icon name="plus" size={16} />
+                <span>{ws.tab() === "code" ? "New code thread" : "New chat"}</span>
+                <kbd>⌘N</kbd>
+              </button>
+              <button
+                class="sidebar-menu-row"
+                classList={{ on: searching() }}
+                onClick={() => {
+                  const next = !searching()
+                  setSearching(next)
+                  if (next) queueMicrotask(() => searchInput?.focus())
+                  else setQuery("")
                 }}
-              />
-            </label>
+              >
+                <Icon name="search" size={16} />
+                <span>Search</span>
+              </button>
+              <button class="sidebar-menu-row" onClick={() => props.onBrowse("artifacts")}>
+                <Icon name="copy" size={16} />
+                <span>Artifacts</span>
+              </button>
+              <button class="sidebar-menu-row" onClick={() => props.onBrowse("projects")}>
+                <Icon name="folder" size={16} />
+                <span>Projects</span>
+              </button>
+              <button class="sidebar-menu-row" onClick={() => props.onLibrary("scheduled")}>
+                <Icon name="clock" size={16} />
+                <span>Scheduled</span>
+              </button>
+            </nav>
+            <Show when={searching()}>
+              <label class="search">
+                <Icon name="search" size={14} />
+                <input
+                  ref={searchInput}
+                  placeholder={ws.tab() === "code" ? "Find a code thread" : "Find a chat"}
+                  value={query()}
+                  onInput={(event) => setQuery(event.currentTarget.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      setQuery("")
+                      setSearching(false)
+                    }
+                  }}
+                />
+              </label>
+            </Show>
           </div>
 
           <nav class="threads" data-ui="thread-list">
@@ -244,7 +291,7 @@ export function Sidebar(props: {
             C
           </span>
           <span class="account-text">
-            <span class="account-name">Caimex</span>
+            <span class="account-name account-email">{(ws.signedIn() && ws.account()?.label) || "Caimex"}</span>
             <span class="account-state">
               {ws.signedIn() ? "Signed in" : ws.signedIn() === false ? "Sign in" : "Checking…"}
             </span>
@@ -253,12 +300,23 @@ export function Sidebar(props: {
         <button class="foot-button icon" onClick={props.onPalette} title="Go to anything (⌘K)">
           <Icon name="search" size={15} />
         </button>
-        <button class="foot-button icon" onClick={() => props.onLibrary("scheduled")} title="Scheduled work">
-          <Icon name="clock" size={15} />
-        </button>
         <button class="foot-button icon" onClick={() => props.onLibrary()} title="Connections, skills and memory (⌘L)">
           <Icon name="plug" size={15} />
         </button>
+        <Menu
+          class="foot-button icon"
+          side="up"
+          align="left"
+          title={`Appearance: ${THEME_NAME[props.theme]}`}
+          items={[
+            { id: "light", label: "Light", checked: props.theme === "light" },
+            { id: "dark", label: "Dark", checked: props.theme === "dark" },
+            { id: "system", label: "Match macOS", checked: props.theme === "system" },
+          ]}
+          onPick={(id) => props.onTheme(id as Theme)}
+        >
+          <Icon name={THEME_ICON[props.theme]} size={15} />
+        </Menu>
         <button class="foot-button icon" onClick={props.onSettings} title="Settings (⌘,)">
           <Icon name="gear" size={15} />
         </button>
@@ -325,7 +383,15 @@ function Row(props: {
             />
           }
         >
-          <span class="row-title">{ws.threadTitle(id())}</span>
+          <button
+            class="row-open"
+            onClick={(event) => {
+              event.stopPropagation()
+              ws.select(id())
+            }}
+          >
+            <span class="row-title">{ws.threadTitle(id())}</span>
+          </button>
         </Show>
         <Show when={where() || goal()}>
           <span class="row-where">{[goal(), where()].filter(Boolean).join(" · ")}</span>

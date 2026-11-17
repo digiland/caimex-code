@@ -59,7 +59,6 @@ export function ToolsSettingsPage() {
   }
   return (
     <>
-      <h3>Tools</h3>
       <p class="pref-intro">
         What the assistant can use. Switch a tool off and it disappears for every thread, whatever the thread may do
         without asking. Tools from connections are under Connections.
@@ -124,7 +123,6 @@ export function RatingsSettingsPage() {
   }
   return (
     <>
-      <h3>Ratings</h3>
       <p class="pref-intro">
         The replies you marked good or bad, with what you said about them. They stay on this Mac; nothing is sent
         anywhere.
