@@ -17,7 +17,7 @@ import { Thread } from "./components/thread"
 import { compact, money, tidyPath } from "./format"
 import { Icon } from "./icons"
 import { roleLabel } from "./threads"
-import { chooseAppearance, nextTheme } from "./themes"
+import { chooseAppearance } from "./themes"
 import { createWorkspace, NEW, type Workspace } from "./workspace"
 
 const SHORTCUTS: [string, string][] = [
@@ -114,8 +114,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
   // Light, dark or match macOS, reachable without opening Settings. Kept here so the
   // sidebar's button and Settings always show the same answer.
   const [theme, setTheme] = createSignal<Theme>("system")
-  const cycleTheme = () => {
-    const next = nextTheme(theme())
+  const setAppearance = (next: Theme) => {
     setTheme(next)
     void chooseAppearance(next)
   }
@@ -213,7 +212,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
           <Sidebar
             ws={ws}
             theme={theme()}
-            onTheme={cycleTheme}
+            onTheme={setAppearance}
             onSettings={() => setSettingsOpen(true)}
             onPalette={() => setPaletteOpen(true)}
             onLibrary={() => setLibraryOpen(true)}

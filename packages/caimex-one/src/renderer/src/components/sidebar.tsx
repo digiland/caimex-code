@@ -12,14 +12,13 @@ const DAY = 86_400_000
 
 const THEME_NAME: Record<Theme, string> = { system: "Match macOS", light: "Light", dark: "Dark" }
 const THEME_ICON: Record<Theme, IconName> = { system: "monitor", light: "sun", dark: "moon" }
-
 // Three tabs, one list each (Chat, Code, Agents). Threads that want something from you
 // come first, then the ones still working. After that Chat falls into place by when it
 // was last touched and Code by project, which is how people think about code.
 export function Sidebar(props: {
   ws: Workspace
   theme: Theme
-  onTheme: () => void
+  onTheme: (theme: Theme) => void
   onSettings: () => void
   onPalette: () => void
   onLibrary: () => void
@@ -255,22 +254,33 @@ export function Sidebar(props: {
             </span>
           </span>
         </button>
-        <button class="foot-button icon" onClick={props.onPalette} title="Go to anything (⌘K)">
-          <Icon name="search" size={15} />
-        </button>
-        <button class="foot-button icon" onClick={() => props.onLibrary()} title="Connections, skills and memory (⌘L)">
-          <Icon name="plug" size={15} />
-        </button>
-        <button
-          class="foot-button icon"
-          onClick={props.onTheme}
-          title={`Appearance: ${THEME_NAME[props.theme]}. Click for ${THEME_NAME[nextTheme(props.theme)]}.`}
-        >
-          <Icon name={THEME_ICON[props.theme]} size={15} />
-        </button>
-        <button class="foot-button icon" onClick={props.onSettings} title="Settings (⌘,)">
-          <Icon name="gear" size={15} />
-        </button>
+        <div class="sidebar-foot-row">
+          <div class="appearance-toggle" role="group" aria-label="Appearance">
+            <For each={["light", "dark", "system"] as const}>
+              {(value) => (
+                <button
+                  class="appearance-choice"
+                  classList={{ current: props.theme === value }}
+                  aria-pressed={props.theme === value}
+                  title={THEME_NAME[value]}
+                  onClick={() => props.onTheme(value)}
+                >
+                  <Icon name={THEME_ICON[value]} size={14} />
+                </button>
+              )}
+            </For>
+          </div>
+          <span class="spacer" />
+          <button class="foot-button icon" onClick={props.onPalette} title="Go to anything (⌘K)">
+            <Icon name="search" size={15} />
+          </button>
+          <button class="foot-button icon" onClick={() => props.onLibrary()} title="Connections, skills and memory (⌘L)">
+            <Icon name="plug" size={15} />
+          </button>
+          <button class="foot-button icon" onClick={props.onSettings} title="Settings (⌘,)">
+            <Icon name="gear" size={15} />
+          </button>
+        </div>
       </div>
     </aside>
   )

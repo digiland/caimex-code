@@ -27,17 +27,80 @@ import type { Workspace } from "../workspace"
 // Library, and this page points there rather than repeating it.
 
 type Section = "general" | "appearance" | "dictation" | "voice" | "tools" | "ratings" | "permissions" | "account" | "about"
-const SECTIONS: [Section, string][] = [
-  ["general", "General"],
-  ["appearance", "Appearance"],
-  ["dictation", "Dictation"],
-  ["voice", "Voice"],
-  ["tools", "Tools"],
-  ["ratings", "Ratings"],
-  ["permissions", "Permissions"],
-  ["account", "Account"],
-  ["about", "About"],
+
+// Grouped so nine pages read as four small ones. The Library links below go to the
+// other panels, and say so.
+const GROUPS: { title: string; sections: [Section, string][] }[] = [
+  {
+    title: "App",
+    sections: [
+      ["general", "General"],
+      ["appearance", "Appearance"],
+    ],
+  },
+  {
+    title: "Voice",
+    sections: [
+      ["dictation", "Dictation"],
+      ["voice", "Voice"],
+    ],
+  },
+  {
+    title: "Assistant",
+    sections: [
+      ["tools", "Tools"],
+      ["ratings", "Ratings"],
+    ],
+  },
+  {
+    title: "System",
+    sections: [
+      ["permissions", "Permissions"],
+      ["account", "Account"],
+      ["about", "About"],
+    ],
+  },
 ]
+
+// Each page says what it is for in one line, so the rows below need no preamble.
+const PAGES: Record<Section, { title: string; note: string }> = {
+  general: {
+    title: "General",
+    note: "How messages are sent, how new chats begin, and how much of the work the transcript keeps.",
+  },
+  appearance: {
+    title: "Appearance",
+    note: "Light or dark, text size, and the colours everything is drawn in.",
+  },
+  dictation: {
+    title: "Dictation",
+    note: "Type by talking anywhere in Caimex One, and teach it the words you use.",
+  },
+  voice: {
+    title: "Voice",
+    note: "How it sounds when it talks back, and which live-call models are ready.",
+  },
+  tools: {
+    title: "Tools",
+    note: "What it may use at all. An access level in a thread decides what it may do with them.",
+  },
+  ratings: {
+    title: "Ratings",
+    note: "The replies you marked good or bad, kept on this Mac.",
+  },
+  permissions: {
+    title: "Permissions",
+    note: "What macOS lets Caimex One do, and where to change it.",
+  },
+  account: {
+    title: "Account",
+    note: "Your Caimex sign-in, shared with the caimex command line and Caimex Code.",
+  },
+  about: {
+    title: "About",
+    note: "Versions, and where its work runs.",
+  },
+}
 const THEMES: [Theme, string][] = [
   ["system", "Match macOS"],
   ["light", "Light"],
@@ -76,20 +139,37 @@ export function Settings(props: {
       >
         <nav class="settings-nav">
           <h2>Settings</h2>
-          <For each={SECTIONS}>
-            {([id, label]) => (
-              <button classList={{ current: section() === id }} onClick={() => setSection(id)}>
-                {label}
-              </button>
+          <For each={GROUPS}>
+            {(group) => (
+              <div class="settings-group">
+                <span class="settings-group-title">{group.title}</span>
+                <For each={group.sections}>
+                  {([id, label]) => (
+                    <button classList={{ current: section() === id }} onClick={() => setSection(id)}>
+                      {label}
+                    </button>
+                  )}
+                </For>
+              </div>
             )}
           </For>
           <div class="settings-nav-foot">
+            <span class="settings-group-title">Library</span>
             <button onClick={() => props.onLibrary("agents")}>Agents…</button>
             <button onClick={() => props.onLibrary("connections")}>Connections…</button>
             <button onClick={() => props.onLibrary("memory")}>Memory…</button>
           </div>
         </nav>
         <div class="settings-body">
+          <header class="settings-head">
+            <div>
+              <h1 class="settings-title">{PAGES[section()].title}</h1>
+              <p class="settings-note">{PAGES[section()].note}</p>
+            </div>
+            <button class="ghost" title="Close (Esc)" onClick={props.onClose}>
+              <Icon name="close" size={14} />
+            </button>
+          </header>
           <Switch>
             <Match when={section() === "general"}>
               <General ws={props.ws} />
@@ -171,7 +251,6 @@ function General(props: { ws: Workspace }) {
   const roles = createMemo(() => pickableRoles(props.ws.catalog().agents))
   return (
     <>
-      <h3>General</h3>
       <Row label="Send a message with" hint="The other key adds a new line.">
         <Choice
           value={prefs.sendWith}
@@ -249,7 +328,6 @@ function Appearance() {
   const active = () => themes().active
   return (
     <>
-      <h3>Appearance</h3>
       <Row
         label="Light or dark"
         hint={
@@ -552,7 +630,6 @@ function Permissions() {
   }
   return (
     <>
-      <h3>Permissions</h3>
       <p class="pref-intro">
         macOS asks once for each of these, and only System Settings can change them afterwards. This page reads the
         same switches and checks again when you come back.
@@ -614,7 +691,6 @@ function Permission(props: {
 function Account(props: { ws: Workspace; onConnections: () => void }) {
   return (
     <>
-      <h3>Caimex account</h3>
       <Row
         label={
           props.ws.signedIn()
@@ -656,7 +732,6 @@ function About(props: { ws: Workspace }) {
   const [app] = createResource(() => window.caimex.info())
   return (
     <>
-      <h3>About</h3>
       <Row label="Caimex One">
         <span class="pref-value">{app.error ? "" : app.latest?.version}</span>
       </Row>
