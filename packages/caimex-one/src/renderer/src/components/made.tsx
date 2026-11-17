@@ -24,13 +24,13 @@ export const previewURL = (path: string) => `preview://file${encodeURI(path)}`
 const DESIGN = /\.(html?|svg)$/i
 const IMAGE = /\.(png|jpe?g|webp|gif)$/i
 const DOCUMENT = /\.(md|pdf|txt|csv)$/i
-const kindOf = (path: string) =>
+export const kindOf = (path: string) =>
   DESIGN.test(path) ? "design" : IMAGE.test(path) ? "image" : DOCUMENT.test(path) ? "document" : undefined
 
 // Folders that are never the work itself.
 const SKIP = /^(\.|node_modules$|__pycache__$|dist$|build$|venv$|\.venv$)/
 
-async function walk(api: Api, directory: string) {
+export async function walk(api: Api, directory: string) {
   const top = await api.listDir(directory).catch(() => [] as FileEntry[])
   const nested = await Promise.all(
     top

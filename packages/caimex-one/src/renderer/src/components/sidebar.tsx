@@ -6,6 +6,7 @@ import { KINDS } from "../threads"
 import { nextTheme } from "../themes"
 import { NEW, type Workspace } from "../workspace"
 import { AgentList } from "./agents-page"
+import type { BrowseTab } from "./browse"
 import { Menu } from "./menu"
 
 const DAY = 86_400_000
@@ -19,6 +20,7 @@ export function Sidebar(props: {
   ws: Workspace
   theme: Theme
   onTheme: (theme: Theme) => void
+  onBrowse: (tab: BrowseTab) => void
   onSettings: () => void
   onPalette: () => void
   onLibrary: () => void
@@ -27,6 +29,9 @@ export function Sidebar(props: {
 }) {
   const ws = props.ws
   const [query, setQuery] = createSignal("")
+  // Search is a row in the menu; the field appears under it when it is asked for.
+  const [searching, setSearching] = createSignal(false)
+  let searchInput: HTMLInputElement | undefined
   const [renaming, setRenaming] = createSignal<string>()
   const [showArchived, setShowArchived] = createSignal(false)
   const [archived, { refetch: refetchArchived }] = createResource(
@@ -136,22 +141,55 @@ export function Sidebar(props: {
       <Show when={ws.tab() !== "agents"} fallback={<AgentList ws={ws} onNew={props.onNewAgent} />}>
         <>
           <div class="sidebar-head">
-            <button class="new-thread" classList={{ current: ws.selected() === NEW }} onClick={() => ws.select(NEW)}>
-              <Icon name="plus" size={15} />
-              {ws.tab() === "code" ? "New code thread" : "New chat"}
-              <kbd>⌘N</kbd>
-            </button>
-            <label class="search">
-              <Icon name="search" size={14} />
-              <input
-                placeholder={ws.tab() === "code" ? "Find a code thread" : "Find a chat"}
-                value={query()}
-                onInput={(event) => setQuery(event.currentTarget.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") setQuery("")
+            <nav class="sidebar-menu" aria-label="Chat">
+              <button
+                class="sidebar-menu-row"
+                classList={{ current: ws.selected() === NEW }}
+                onClick={() => ws.select(NEW)}
+              >
+                <Icon name="plus" size={16} />
+                <span>{ws.tab() === "code" ? "New code thread" : "New chat"}</span>
+                <kbd>⌘N</kbd>
+              </button>
+              <button
+                class="sidebar-menu-row"
+                classList={{ on: searching() }}
+                onClick={() => {
+                  const next = !searching()
+                  setSearching(next)
+                  if (next) queueMicrotask(() => searchInput?.focus())
+                  else setQuery("")
                 }}
-              />
-            </label>
+              >
+                <Icon name="search" size={16} />
+                <span>Search</span>
+              </button>
+              <button class="sidebar-menu-row" onClick={() => props.onBrowse("artifacts")}>
+                <Icon name="copy" size={16} />
+                <span>Artifacts</span>
+              </button>
+              <button class="sidebar-menu-row" onClick={() => props.onBrowse("projects")}>
+                <Icon name="folder" size={16} />
+                <span>Projects</span>
+              </button>
+            </nav>
+            <Show when={searching()}>
+              <label class="search">
+                <Icon name="search" size={14} />
+                <input
+                  ref={searchInput}
+                  placeholder={ws.tab() === "code" ? "Find a code thread" : "Find a chat"}
+                  value={query()}
+                  onInput={(event) => setQuery(event.currentTarget.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      setQuery("")
+                      setSearching(false)
+                    }
+                  }}
+                />
+              </label>
+            </Show>
           </div>
 
           <nav class="threads" data-ui="thread-list">

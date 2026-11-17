@@ -546,6 +546,36 @@ pre {
   flex-direction: column;
   gap: 8px;
 }
+/* What a chat sidebar offers above its threads: the four actions, then the list. */
+.sidebar-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.sidebar-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 13.5px;
+  text-align: left;
+}
+.sidebar-menu-row svg {
+  flex: none;
+  color: var(--faint);
+}
+.sidebar-menu-row:hover,
+.sidebar-menu-row.on,
+.sidebar-menu-row.current {
+  background: var(--hover);
+  color: var(--text);
+}
+.sidebar-menu-row kbd {
+  margin-left: auto;
+}
 .new-thread {
   display: flex;
   align-items: center;
@@ -2013,6 +2043,95 @@ pre .hunk {
   border-style: dashed;
   background: none;
 }
+/* ---- browse: artifacts and projects ------------------------------------------ */
+.artifacts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 10px;
+}
+.artifact-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 7px;
+  border-radius: 10px;
+  border: 0.5px solid var(--line-strong);
+  text-align: left;
+}
+.artifact-card:hover {
+  background: var(--hover);
+}
+.artifact-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 96px;
+  margin-bottom: 5px;
+  border-radius: 7px;
+  background: var(--side);
+  color: var(--faint);
+  overflow: hidden;
+}
+.artifact-preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.artifact-name {
+  font-size: 12.5px;
+}
+.artifact-where {
+  font-size: 11px;
+  color: var(--faint);
+}
+.folder-list {
+  display: flex;
+  flex-direction: column;
+}
+.folder-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 8px;
+  padding-right: 4px;
+}
+.folder-row:hover {
+  background: var(--hover);
+}
+.folder-open {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  padding: 9px 8px;
+  text-align: left;
+}
+.folder-open svg {
+  flex: none;
+  color: var(--faint);
+}
+.folder-name {
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+.folder-path {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folder-age {
+  font-size: 11.5px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---- library ---------------------------------------------------------------- */
 .dialog.library {
   width: min(680px, calc(100vw - 48px));

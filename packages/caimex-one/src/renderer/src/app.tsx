@@ -9,6 +9,7 @@ import { Settings } from "./components/settings"
 import { SignInDialog, SignInScreen } from "./components/sign-in"
 import { prefs } from "./prefs"
 import { ImageStudio } from "./components/images"
+import { Browse, type BrowseTab } from "./components/browse"
 import { Library, type LibraryTab } from "./components/library"
 import { Palette } from "./components/palette"
 import { Panel } from "./components/panel"
@@ -109,6 +110,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
   const [deleting, setDeleting] = createSignal<Session>()
   const [shortcutsOpen, setShortcutsOpen] = createSignal(false)
   const [libraryOpen, setLibraryOpenSignal] = createSignal(false)
+  const [browse, setBrowse] = createSignal<BrowseTab>()
   const [libraryTab, setLibraryTab] = createSignal<LibraryTab>()
   const [agentEdit, setAgentEdit] = createSignal<{ agent?: OwnAgent; base?: Agent }>()
   // Light, dark or match macOS, reachable without opening Settings. Kept here so the
@@ -133,6 +135,14 @@ function Shell(props: { api: Api; reconnect: () => void }) {
   const preview = (path: string) => {
     setPanelOpen(true)
     setFocus({ path, at: Date.now() })
+  }
+  // From Artifacts: go to the thread that made it, with its Made panel already open.
+  const openFromBrowse = (session: Session, path?: string) => {
+    setBrowse(undefined)
+    ws.select(session.id)
+    if (!path) return
+    setPanelOpen(true)
+    queueMicrotask(() => setFocus({ path, at: Date.now() }))
   }
   const openStudio = async (start?: string) => {
     const open = ws.current()
@@ -163,6 +173,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
         if (shortcutsOpen()) return setShortcutsOpen(false)
         if (studio()) return setStudio(undefined)
         if (libraryOpen()) return setLibraryOpen(false)
+        if (browse()) return setBrowse(undefined)
         if (settingsOpen()) return setSettingsOpen(false)
         if (paletteOpen() || deleting()) return
         const id = ws.selected()
@@ -213,6 +224,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
             ws={ws}
             theme={theme()}
             onTheme={setAppearance}
+            onBrowse={setBrowse}
             onSettings={() => setSettingsOpen(true)}
             onPalette={() => setPaletteOpen(true)}
             onLibrary={() => setLibraryOpen(true)}
@@ -409,6 +421,11 @@ function Shell(props: { api: Api; reconnect: () => void }) {
               if (ws.current()) setPanelOpen(true)
             }}
           />
+        )}
+      </Show>
+      <Show when={browse()}>
+        {(tab) => (
+          <Browse ws={ws} api={props.api} start={tab()} onClose={() => setBrowse(undefined)} onOpen={openFromBrowse} />
         )}
       </Show>
       <Show when={libraryOpen()}>
