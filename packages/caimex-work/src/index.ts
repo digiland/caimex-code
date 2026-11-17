@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { Plugin } from "@opencode/plugin"
+import { registerGuard } from "./guard"
 import { registerMemory } from "./memory"
 import { learnedSkillsDir, registerTools } from "./tools"
 
@@ -262,5 +263,6 @@ export default Plugin.define({
     })
     await registerTools(ctx)
     await registerMemory(ctx)
+    await registerGuard(ctx)
   },
 })

@@ -118,6 +118,11 @@ upstream merges stay easy.
   `~/.config/caimex/memory/`, injected through the session `context` hook, plus a
   save-a-skill nudge after long tasks), the `design-studio` skill, and `designs/*` and
   `images/*` as outputs the work roles may write without asking.
+- `packages/caimex-work/src/guard.ts`: a loop guard, after DeepSeek Harness's repeat-tool
+  reminder. When the same call (tool, input and result) shows up for the 3rd, 5th and 8th
+  time in a session's last 16 calls, a note is added to the result telling the model to
+  change approach or finish. It never blocks a call; comparing results keeps polling and
+  re-reads after an edit quiet.
 - `packages/caimex-one`: Caimex One, a new desktop app (Electron, Solid) where chat, work
   and code are one list of threads; no upstream code is touched. Its README lists the
   2.2 service contract changes it had to absorb.
