@@ -5,6 +5,7 @@ import { Icon } from "../icons"
 import { KINDS } from "../threads"
 import { NEW, type Workspace } from "../workspace"
 import { AgentList } from "./agents-page"
+import type { LibraryTab } from "./library"
 import { Menu } from "./menu"
 
 const DAY = 86_400_000
@@ -16,7 +17,7 @@ export function Sidebar(props: {
   ws: Workspace
   onSettings: () => void
   onPalette: () => void
-  onLibrary: () => void
+  onLibrary: (tab?: LibraryTab) => void
   onNewAgent: () => void
   onDelete: (session: Session) => void
 }) {
@@ -251,6 +252,9 @@ export function Sidebar(props: {
         </button>
         <button class="foot-button icon" onClick={props.onPalette} title="Go to anything (⌘K)">
           <Icon name="search" size={15} />
+        </button>
+        <button class="foot-button icon" onClick={() => props.onLibrary("scheduled")} title="Scheduled work">
+          <Icon name="clock" size={15} />
         </button>
         <button class="foot-button icon" onClick={() => props.onLibrary()} title="Connections, skills and memory (⌘L)">
           <Icon name="plug" size={15} />

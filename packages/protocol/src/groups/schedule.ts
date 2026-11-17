@@ -35,10 +35,12 @@ export const ScheduleEndpoints = [
     ),
   ),
   HttpApiEndpoint.get("schedule.list", "/api/experimental/schedule", {
-    query: { sessionID: Session.ID },
+    query: { sessionID: Session.ID.pipe(Schema.optional) },
     success: Schema.Struct({ data: Schema.Array(Schedule.Info) }),
     error: [SessionNotFoundError, ForbiddenError],
-  }).annotateMerge(annotations("list", "List schedules", "List a Session's schedules, oldest first.")),
+  }).annotateMerge(
+    annotations("list", "List schedules", "List a Session's schedules, or every schedule when no Session is given, oldest first."),
+  ),
   HttpApiEndpoint.get("schedule.get", "/api/experimental/schedule/:scheduleID", {
     params,
     success: Schema.Struct({ data: Schedule.Info }),

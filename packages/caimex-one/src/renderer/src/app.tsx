@@ -195,7 +195,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
             ws={ws}
             onSettings={() => setSettingsOpen(true)}
             onPalette={() => setPaletteOpen(true)}
-            onLibrary={() => setLibraryOpen(true)}
+            onLibrary={(tab) => setLibraryOpen(true, tab)}
             onNewAgent={() => editAgent({})}
             onDelete={setDeleting}
           />
@@ -388,6 +388,11 @@ function Shell(props: { api: Api; reconnect: () => void }) {
           home={ws.places()?.home}
           models={ws.catalog().models}
           start={libraryTab()}
+          ws={ws}
+          onOpen={(sessionID) => {
+            setLibraryOpen(false)
+            ws.select(sessionID)
+          }}
           onChanged={() => ws.refreshCatalog()}
           onClose={() => setLibraryOpen(false)}
         />

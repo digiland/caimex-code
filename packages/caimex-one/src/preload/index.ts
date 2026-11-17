@@ -48,6 +48,10 @@ contextBridge.exposeInMainWorld("caimex", {
       return () => void ipcRenderer.removeListener(`dictation:${channel}`, wrapped)
     },
   },
+  schedules: {
+    enabled: () => ipcRenderer.invoke("schedules:enabled"),
+    enable: () => ipcRenderer.invoke("schedules:enable"),
+  },
   tools: {
     get: () => ipcRenderer.invoke("tools:get"),
     set: (id: string, on: boolean) => ipcRenderer.invoke("tools:set", id, on),

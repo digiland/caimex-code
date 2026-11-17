@@ -44,6 +44,10 @@ declare global {
         askPaste(): Promise<boolean>
         on(channel: "start" | "finish" | "cancel" | "insert" | "history", listener: (value: unknown) => void): () => void
       }
+      schedules: {
+        enabled(): Promise<boolean>
+        enable(): Promise<void>
+      }
       tools: {
         get(): Promise<ToolEntry[]>
         set(id: string, on: boolean): Promise<void>
@@ -382,6 +386,35 @@ export type Skill = {
   location?: string
   content?: string
 }
+// A schedule as the service keeps it (packages/schema/src/schedule.ts). Times are ms.
+export type ScheduleWhen =
+  | { type: "in"; in: string; tz?: string }
+  | { type: "at"; at: string; tz?: string }
+  | { type: "every"; every: string; tz?: string }
+  | { type: "cron"; cron: string; tz?: string }
+export type ScheduleInfo = {
+  id: string
+  sessionID?: string
+  name?: string
+  when: ScheduleWhen
+  tz: string
+  action: { type: "prompt"; prompt: string }
+  status: "active" | "paused" | "done"
+  nextDueAt?: number
+  endsAt?: number
+  remainingRuns?: number
+  runCount: number
+  lastFiredAt?: number
+  lastOutcome?: "fired" | "late" | "checked" | "expired" | "skipped" | "disabled" | "failed"
+  lastOutput?: string
+  time: { created: number; updated: number }
+}
+export type ScheduleRequest = {
+  name?: string
+  when?: { in: string; tz?: string } | { at: string; tz?: string } | { every: string; tz?: string } | { cron: string; tz?: string }
+  ends?: { after?: string; at?: string; times?: number }
+  prompt: string
+}
 export type Reference = {
   name: string
   path: string
@@ -497,9 +530,11 @@ export function createApi(connection: Extract<Connection, { ok: true }>) {
       agent?: string
       title?: string
       permissions?: PermissionRule[]
+      metadata?: Record<string, unknown>
     }) =>
       (
         (await post(`/api/session`, {
+          ...(input.metadata ? { metadata: input.metadata } : {}),
           location: { directory: input.directory },
           model: input.model,
           agent: input.agent,
@@ -654,6 +689,15 @@ export function createApi(connection: Extract<Connection, { ok: true }>) {
         })) as { data: { id: string } }
       ).data.id,
     interrupt: (sessionID: string) => send(`/api/session/${sessionID}/interrupt`),
+
+    // Scheduled work, on the service's own scheduler (experimental.schedules).
+    schedules: (sessionID?: string) =>
+      data<ScheduleInfo[]>("/api/experimental/schedule", sessionID ? { sessionID } : undefined),
+    createSchedule: async (input: ScheduleRequest & { sessionID: string }) =>
+      ((await post("/api/experimental/schedule", input)) as { data: ScheduleInfo }).data,
+    pauseSchedule: (id: string) => send(`/api/experimental/schedule/${id}/pause`),
+    resumeSchedule: (id: string) => send(`/api/experimental/schedule/${id}/resume`),
+    removeSchedule: (id: string) => remove(`/api/experimental/schedule/${id}`),
     // Condense the history so a long session can keep going instead of running out
     // of window. The daemon does the summarising; this just asks for it.
     compact: (sessionID: string) => send(`/api/session/${sessionID}/compact`, {}),

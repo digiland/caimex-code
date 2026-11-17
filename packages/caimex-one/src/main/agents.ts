@@ -21,7 +21,7 @@ export type AgentInput = {
   permissions?: { action: string; resource: string; effect: "allow" | "ask" | "deny" }[]
 }
 
-function read() {
+export function readConfig() {
   const path = file()
   const text = existsSync(path) ? readFileSync(path, "utf8") : ""
   const errors: ParseError[] = []
@@ -30,9 +30,9 @@ function read() {
   return { text, value: value ?? {} }
 }
 
-function write(path: (string | number)[], value: unknown) {
+export function writeConfig(path: (string | number)[], value: unknown) {
   mkdirSync(configDir(), { recursive: true })
-  const { text } = read()
+  const { text } = readConfig()
   const base = text.trim() ? text : `{\n  "$schema": "https://opencode.ai/config.json"\n}\n`
   writeFileSync(
     file(),
@@ -46,7 +46,7 @@ export function registerAgents() {
   // Only the agents this file defines: the service's own and plugin-made ones are
   // listed by the service itself and aren't editable here.
   ipcMain.handle("agents:list", () => {
-    const agents = (read().value.agents ?? {}) as Record<string, Record<string, unknown>>
+    const agents = (readConfig().value.agents ?? {}) as Record<string, Record<string, unknown>>
     return Object.entries(agents).map(([id, agent]) => ({
       id,
       description: typeof agent.description === "string" ? agent.description : undefined,
@@ -65,7 +65,7 @@ export function registerAgents() {
     if (agent.model?.includes("/")) value.model = agent.model
     if (agent.color && /^#[0-9a-fA-F]{6}$/.test(agent.color)) value.color = agent.color
     if (agent.permissions?.length) value.permissions = agent.permissions
-    write(["agents", agent.id], value)
+    writeConfig(["agents", agent.id], value)
   })
   // Tool servers (MCP) kept in the same config, so a connection made here survives a
   // restart and reaches the command line too. The window also adds it to the running
@@ -73,18 +73,18 @@ export function registerAgents() {
   ipcMain.handle("mcp:save", (_event, name: unknown, config: unknown) => {
     if (typeof name !== "string" || !/^[\w-]+$/.test(name) || !config || typeof config !== "object")
       throw new Error("Bad tool server")
-    write(["mcp", "servers", name], config)
+    writeConfig(["mcp", "servers", name], config)
   })
   ipcMain.handle("mcp:remove", (_event, name: unknown) => {
     if (typeof name !== "string" || !/^[\w-]+$/.test(name)) throw new Error("Bad tool server")
-    const servers = ((read().value.mcp as { servers?: Record<string, unknown> } | undefined)?.servers ?? {}) as Record<
+    const servers = ((readConfig().value.mcp as { servers?: Record<string, unknown> } | undefined)?.servers ?? {}) as Record<
       string,
       unknown
     >
-    if (name in servers) write(["mcp", "servers", name], undefined)
+    if (name in servers) writeConfig(["mcp", "servers", name], undefined)
   })
   ipcMain.handle("agents:remove", (_event, id: unknown) => {
     if (typeof id !== "string" || !ID.test(id)) throw new Error("Unknown agent")
-    write(["agents", id], undefined)
+    writeConfig(["agents", id], undefined)
   })
 }

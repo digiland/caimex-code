@@ -1,10 +1,12 @@
 import { createMemo, createResource, createSignal, For, Match, Show, Switch } from "solid-js"
 import type { Api, Model, Skill } from "../api"
 import { Connections } from "./connections"
+import { Scheduled } from "./scheduled"
+import type { Workspace } from "../workspace"
 import { matches, tidyPath } from "../format"
 import { Icon } from "../icons"
 
-export type LibraryTab = "connections" | "skills" | "memory"
+export type LibraryTab = "connections" | "skills" | "memory" | "scheduled"
 
 // What the assistant knows how to do, what it remembers, and what it can reach. All
 // three grow on their own (it saves skills and memories as it works), so this is where
@@ -13,6 +15,7 @@ const TABS: [LibraryTab, string][] = [
   ["connections", "Connections"],
   ["skills", "Skills"],
   ["memory", "Memory"],
+  ["scheduled", "Scheduled"],
 ]
 
 export function Library(props: {
@@ -21,6 +24,8 @@ export function Library(props: {
   home?: string
   models: Model[]
   start?: LibraryTab
+  ws: Workspace
+  onOpen: (sessionID: string) => void
   onChanged: () => void
   onClose: () => void
 }) {
@@ -53,6 +58,9 @@ export function Library(props: {
             </Match>
             <Match when={tab() === "memory"}>
               <Memory />
+            </Match>
+            <Match when={tab() === "scheduled"}>
+              <Scheduled ws={props.ws} onOpen={props.onOpen} />
             </Match>
             <Match when={tab() === "connections"}>
               <Connections api={props.api} directory={props.directory} onChanged={props.onChanged} />

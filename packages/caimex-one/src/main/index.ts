@@ -20,6 +20,7 @@ import { ensurePlugins } from "./plugins"
 import { previewScheme, registerStudio, servePreview } from "./studio"
 import { activeTheme, registerThemes } from "./themes"
 import { registerFeedback } from "./feedback"
+import { registerSchedules } from "./schedules"
 import { registerTools } from "./tools"
 import { registerSecrets } from "./secrets"
 import { registerDictation } from "./dictation"
@@ -141,6 +142,7 @@ registerAgents()
 registerSecrets()
 registerFeedback()
 registerTools()
+registerSchedules()
 registerDictation({
   mainWindow: () => window,
   // The overlay is the same page, told by its hash to be the overlay.

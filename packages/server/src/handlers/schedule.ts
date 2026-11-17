@@ -43,11 +43,29 @@ export const makeSchedule = Effect.gen(function* () {
           "Session.NotFoundError": (error) => Effect.fail(missingSession(error)),
         }),
       ),
-    list: (sessionID: Session.ID) =>
-      allowed(sessionID).pipe(
-        Effect.andThen(schedules.list({ sessionID })),
-        Effect.map((data) => ({ data })),
-      ),
+    list: (sessionID?: Session.ID) =>
+      sessionID !== undefined
+        ? allowed(sessionID).pipe(
+            Effect.andThen(schedules.list({ sessionID })),
+            Effect.map((data) => ({ data })),
+          )
+        : // Every schedule, keeping only those whose Session still exists with the flag on, as `find` would.
+          schedules.list().pipe(
+            Effect.flatMap((all) =>
+              Effect.filter(
+                all,
+                (info) =>
+                  info.sessionID === undefined
+                    ? Effect.succeed(false)
+                    : allowed(info.sessionID).pipe(
+                        Effect.as(true),
+                        Effect.catch(() => Effect.succeed(false)),
+                      ),
+                { concurrency: 8 },
+              ),
+            ),
+            Effect.map((data) => ({ data })),
+          ),
     get: (id: Schedule.ID) => find(id).pipe(Effect.map((data) => ({ data }))),
     pause: (id: Schedule.ID) =>
       find(id).pipe(
