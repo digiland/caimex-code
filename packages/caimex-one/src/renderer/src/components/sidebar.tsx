@@ -254,33 +254,29 @@ export function Sidebar(props: {
             </span>
           </span>
         </button>
-        <div class="sidebar-foot-row">
-          <div class="appearance-toggle" role="group" aria-label="Appearance">
-            <For each={["light", "dark", "system"] as const}>
-              {(value) => (
-                <button
-                  class="appearance-choice"
-                  classList={{ current: props.theme === value }}
-                  aria-pressed={props.theme === value}
-                  title={THEME_NAME[value]}
-                  onClick={() => props.onTheme(value)}
-                >
-                  <Icon name={THEME_ICON[value]} size={14} />
-                </button>
-              )}
-            </For>
-          </div>
-          <span class="spacer" />
-          <button class="foot-button icon" onClick={props.onPalette} title="Go to anything (⌘K)">
-            <Icon name="search" size={15} />
-          </button>
-          <button class="foot-button icon" onClick={() => props.onLibrary()} title="Connections, skills and memory (⌘L)">
-            <Icon name="plug" size={15} />
-          </button>
-          <button class="foot-button icon" onClick={props.onSettings} title="Settings (⌘,)">
-            <Icon name="gear" size={15} />
-          </button>
-        </div>
+        <button class="foot-button icon" onClick={props.onPalette} title="Go to anything (⌘K)">
+          <Icon name="search" size={15} />
+        </button>
+        <button class="foot-button icon" onClick={() => props.onLibrary()} title="Connections, skills and memory (⌘L)">
+          <Icon name="plug" size={15} />
+        </button>
+        <Menu
+          class="foot-button icon"
+          side="up"
+          align="left"
+          title={`Appearance: ${THEME_NAME[props.theme]}`}
+          items={[
+            { id: "light", label: "Light", checked: props.theme === "light" },
+            { id: "dark", label: "Dark", checked: props.theme === "dark" },
+            { id: "system", label: "Match macOS", checked: props.theme === "system" },
+          ]}
+          onPick={(id) => props.onTheme(id as Theme)}
+        >
+          <Icon name={THEME_ICON[props.theme]} size={15} />
+        </Menu>
+        <button class="foot-button icon" onClick={props.onSettings} title="Settings (⌘,)">
+          <Icon name="gear" size={15} />
+        </button>
       </div>
     </aside>
   )
