@@ -29,13 +29,55 @@ they're with, the way a messaging app lists people.
 
 ## Run
 
+### One-time setup, after cloning or pulling
+
+1. **Bun 1.4.4, exactly.** The repo's checks (including the pre-push hook) refuse other versions.
+   ```bash
+   curl -fsSL https://bun.sh/install | bash -s "bun-v1.4.4"
+   ```
+   If an older Bun is first on your PATH, put 1.4.4 first (for example
+   `export PATH="$HOME/.bun/bin:$PATH"`).
+2. **The Caimex service**, installed at `~/.local/bin/caimex` (`caimex --version` to check).
+3. **Dependencies**, from the repo root:
+   ```bash
+   git checkout caimex-one && bun install
+   ```
+4. **The work plugin** (roles, loop guard, conversation search, code navigation,
+   unattended jobs):
+   ```bash
+   cd packages/caimex-work && bun run build
+   ```
+5. **Load the plugin in the service.** `~/.config/caimex/opencode.jsonc` should list it:
+   `"plugins": ["/path/to/caimex-desktop/packages/caimex-work"]`. Then restart the service
+   (this stops any work it is running): `caimex service restart`.
+
+### Every day
+
 ```bash
-export PATH="$HOME/.bun-1.4.4/bin:$PATH"
 cd packages/caimex-one
 bun run dev         # dev window, DevTools on :9344
 bun run typecheck
 bun run build       # then: bunx electron-vite preview
 ```
+
+Sign in to Caimex from the bottom of the sidebar.
+
+- Window code (`src/renderer`) reloads live; `src/main` and `src/preload` need `bun run dev`
+  restarted; plugin changes need `bun run build` in `packages/caimex-work` and
+  `caimex service restart`.
+
+### Which service it runs on
+
+- **Installed service (2.2.0):** everything works except **Scheduled**, which needs the
+  service's scheduler; that page then says the service didn't list its jobs.
+- **Service built from this repo** (adds Scheduled). It replaces the background service for
+  every Caimex app on the Mac, so do it when nothing is running:
+  ```bash
+  cd packages/cli && bun run script/build.ts --target=opencode-darwin-arm64 --outdir=dist-mac-arm64
+  cd ../caimex-one && CAIMEX_CLI_PATH=../cli/dist-mac-arm64/cli-darwin-arm64/bin/caimex bun run dev
+  ```
+- **A real app:** after building the service, `bun run package:local` makes an unsigned
+  `dist/mac-arm64/Caimex One.app` with its own copy of the service and plugins (see Package).
 
 It starts (or joins) the background service through the installed `caimex` CLI
 (`~/.local/bin/caimex`; override with `CAIMEX_CLI_PATH`), so threads are shared with the
