@@ -1527,6 +1527,78 @@ pre .hunk {
   margin: 0;
 }
 
+/* ---- terminal ---------------------------------------------------------------- */
+/* The shell fills the panel: no padding of its own, no second scrollbar. */
+.panel-body.terminal {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+}
+.terminal-slot {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+.terminal-slot.hidden {
+  display: none;
+}
+.terminal {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.terminal-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 30px;
+  padding: 0 6px 0 10px;
+  border-bottom: 0.5px solid var(--line);
+}
+.terminal-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--faint);
+}
+.terminal-bar .ghost {
+  height: 22px;
+  padding: 0 7px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.terminal-session {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.terminal-note {
+  margin: 0;
+  padding: 6px 10px 0;
+  font-size: 11.5px;
+  color: var(--faint);
+}
+.terminal-note.bad {
+  color: var(--run);
+}
+.terminal-note .link {
+  margin-left: 6px;
+}
+.terminal-host {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 6px 0 6px 8px;
+}
+
 /* ---- status bar -------------------------------------------------------------- */
 .status {
   flex: none;
