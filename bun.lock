@@ -112,6 +112,7 @@
       "devDependencies": {
         "@opencode/ui": "workspace:*",
         "@tailwindcss/vite": "catalog:",
+        "@types/node": "catalog:",
         "app-builder-lib": "26.15.7",
         "devtools-protocol": "0.0.1687809",
         "dompurify": "catalog:",
