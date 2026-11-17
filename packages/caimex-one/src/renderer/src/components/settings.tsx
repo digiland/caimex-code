@@ -1,6 +1,18 @@
-import { createEffect, createMemo, createResource, createSignal, For, Match, Show, Switch, type JSX } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createResource,
+  createSignal,
+  For,
+  Match,
+  onCleanup,
+  onMount,
+  Show,
+  Switch,
+  type JSX,
+} from "solid-js"
 import { ACCESS } from "../access"
-import type { CustomTheme, Theme } from "../api"
+import type { CustomTheme, PermissionState, Theme } from "../api"
 import { Icon } from "../icons"
 import { DictationSettingsPage } from "./dictation-settings"
 import { RatingsSettingsPage, ToolsSettingsPage } from "./tools-settings"
@@ -14,7 +26,7 @@ import type { Workspace } from "../workspace"
 // anything that belongs to the assistant itself (agents, memory, connections) is in the
 // Library, and this page points there rather than repeating it.
 
-type Section = "general" | "appearance" | "dictation" | "voice" | "tools" | "ratings" | "account" | "about"
+type Section = "general" | "appearance" | "dictation" | "voice" | "tools" | "ratings" | "permissions" | "account" | "about"
 const SECTIONS: [Section, string][] = [
   ["general", "General"],
   ["appearance", "Appearance"],
@@ -22,6 +34,7 @@ const SECTIONS: [Section, string][] = [
   ["voice", "Voice"],
   ["tools", "Tools"],
   ["ratings", "Ratings"],
+  ["permissions", "Permissions"],
   ["account", "Account"],
   ["about", "About"],
 ]
@@ -95,6 +108,9 @@ export function Settings(props: {
             </Match>
             <Match when={section() === "ratings"}>
               <RatingsSettingsPage />
+            </Match>
+            <Match when={section() === "permissions"}>
+              <Permissions />
             </Match>
             <Match when={section() === "account"}>
               <Account ws={props.ws} onConnections={() => props.onLibrary("connections")} />
@@ -500,6 +516,92 @@ function Voice(props: { ws: Workspace; onConnections: () => void }) {
         )}
       </For>
     </>
+  )
+}
+
+const PERMISSION_TEXT: Record<PermissionState, string> = {
+  granted: "On",
+  denied: "Off",
+  "not-determined": "Not asked yet",
+  restricted: "Blocked by macOS",
+  unknown: "Unknown",
+}
+
+// macOS owns these switches: the app can read them, ask for the microphone, and send the
+// person to the pane where the rest are changed. The status is re-read on focus, because
+// that is when someone comes back from System Settings.
+function Permissions() {
+  const [state, { refetch }] = createResource(() => window.caimex.permissions.get())
+  onMount(() => {
+    const again = () => void refetch()
+    window.addEventListener("focus", again)
+    onCleanup(() => window.removeEventListener("focus", again))
+  })
+  const value = (name: "microphone" | "screen" | "accessibility") => (state.error ? undefined : state.latest?.[name])
+  const open = (name: "microphone" | "accessibility" | "screen" | "notifications") =>
+    void window.caimex.permissions.open(name)
+  const ask = async (name: "microphone" | "accessibility") => {
+    await window.caimex.permissions.ask(name)
+    void refetch()
+  }
+  return (
+    <>
+      <h3>Permissions</h3>
+      <p class="pref-intro">
+        macOS asks once for each of these, and only System Settings can change them afterwards. This page reads the
+        same switches and checks again when you come back.
+      </p>
+      <Permission
+        label="Microphone"
+        hint="Dictation (⌥Space) and voice. Asking shows the system prompt."
+        state={value("microphone")}
+        onAsk={() => void ask("microphone")}
+        onOpen={() => open("microphone")}
+      />
+      <Permission
+        label="Accessibility"
+        hint="Lets Caimex One paste dictation into other apps; without it, you paste it yourself."
+        state={value("accessibility")}
+        onOpen={() => open("accessibility")}
+      />
+      <Permission
+        label="Screen recording"
+        hint="For showing the screen or a window in a thread."
+        state={value("screen")}
+        onOpen={() => open("screen")}
+      />
+      <Row label="Notifications" hint="If its notifications don't appear, they may be off in System Settings.">
+        <button class="button" onClick={() => open("notifications")}>
+          System Settings
+        </button>
+      </Row>
+    </>
+  )
+}
+
+function Permission(props: {
+  label: string
+  hint: string
+  state?: PermissionState
+  onAsk?: () => void
+  onOpen: () => void
+}) {
+  return (
+    <Row label={props.label} hint={props.hint}>
+      <div class="pref-actions">
+        <span class="pref-value" classList={{ good: props.state === "granted" }}>
+          {props.state ? PERMISSION_TEXT[props.state] : "…"}
+        </span>
+        <Show when={props.onAsk && props.state === "not-determined"}>
+          <button class="button quiet" onClick={props.onAsk}>
+            Ask
+          </button>
+        </Show>
+        <button class="button" onClick={props.onOpen}>
+          System Settings
+        </button>
+      </div>
+    </Row>
   )
 }
 

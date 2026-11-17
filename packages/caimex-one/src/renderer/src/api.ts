@@ -3,6 +3,9 @@
 
 export type Connection = { ok: true; url: string; username: string; password: string } | { ok: false; error: string }
 
+// What macOS says about a switch it owns. "not-determined" means it has not been asked.
+export type PermissionState = "granted" | "denied" | "not-determined" | "restricted" | "unknown"
+
 declare global {
   interface Window {
     caimex: {
@@ -47,6 +50,11 @@ declare global {
       tools: {
         get(): Promise<ToolEntry[]>
         set(id: string, on: boolean): Promise<void>
+      }
+      permissions: {
+        get(): Promise<{ microphone: PermissionState; screen: PermissionState; accessibility: PermissionState }>
+        open(name: "microphone" | "accessibility" | "screen" | "notifications"): Promise<void>
+        ask(name: "microphone" | "accessibility"): Promise<boolean | void>
       }
       feedback: {
         session(sessionID: string): Promise<Rating[]>

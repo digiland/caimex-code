@@ -2807,6 +2807,12 @@ select.field {
   display: flex;
   justify-content: flex-end;
 }
+.pref-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
 .pref-value {
   font-size: 13px;
   color: var(--muted);
