@@ -48,8 +48,12 @@ export function TurnRail(props: { turns: Turn[]; scroller: () => HTMLElement | u
 
   onMount(() => {
     // The rail is placed before the scroll area, which exists a moment later.
+    // Switching tabs can mount and unmount a thread in one go; by the time this runs its
+    // props may be gone (reading them throws) and a listener added now would never be removed.
     let scroller: HTMLElement | undefined
+    let disposed = false
     queueMicrotask(() => {
+      if (disposed) return
       scroller = props.scroller()
       scroller?.addEventListener("scroll", onScroll, { passive: true })
       locate()
@@ -63,6 +67,7 @@ export function TurnRail(props: { turns: Turn[]; scroller: () => HTMLElement | u
     }
     window.addEventListener("keydown", onKey)
     onCleanup(() => {
+      disposed = true
       scroller?.removeEventListener("scroll", onScroll)
       window.removeEventListener("keydown", onKey)
     })

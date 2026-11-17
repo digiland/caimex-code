@@ -1,19 +1,25 @@
 import { createMemo, createResource, createSignal, For, Show } from "solid-js"
-import type { Session } from "../api"
+import type { Session, Theme } from "../api"
 import { folderName, matches, relativeTime, tidyPath } from "../format"
-import { Icon } from "../icons"
+import { Icon, type IconName } from "../icons"
 import { KINDS } from "../threads"
+import { nextTheme } from "../themes"
 import { NEW, type Workspace } from "../workspace"
 import { AgentList } from "./agents-page"
 import { Menu } from "./menu"
 
 const DAY = 86_400_000
 
+const THEME_NAME: Record<Theme, string> = { system: "Match macOS", light: "Light", dark: "Dark" }
+const THEME_ICON: Record<Theme, IconName> = { system: "monitor", light: "sun", dark: "moon" }
+
 // Three tabs, one list each (Chat, Code, Agents). Threads that want something from you
 // come first, then the ones still working. After that Chat falls into place by when it
 // was last touched and Code by project, which is how people think about code.
 export function Sidebar(props: {
   ws: Workspace
+  theme: Theme
+  onTheme: () => void
   onSettings: () => void
   onPalette: () => void
   onLibrary: () => void
@@ -243,7 +249,7 @@ export function Sidebar(props: {
             C
           </span>
           <span class="account-text">
-            <span class="account-name">Caimex</span>
+            <span class="account-name account-email">{(ws.signedIn() && ws.account()?.label) || "Caimex"}</span>
             <span class="account-state">
               {ws.signedIn() ? "Signed in" : ws.signedIn() === false ? "Sign in" : "Checking…"}
             </span>
@@ -254,6 +260,13 @@ export function Sidebar(props: {
         </button>
         <button class="foot-button icon" onClick={() => props.onLibrary()} title="Connections, skills and memory (⌘L)">
           <Icon name="plug" size={15} />
+        </button>
+        <button
+          class="foot-button icon"
+          onClick={props.onTheme}
+          title={`Appearance: ${THEME_NAME[props.theme]}. Click for ${THEME_NAME[nextTheme(props.theme)]}.`}
+        >
+          <Icon name={THEME_ICON[props.theme]} size={15} />
         </button>
         <button class="foot-button icon" onClick={props.onSettings} title="Settings (⌘,)">
           <Icon name="gear" size={15} />

@@ -244,6 +244,8 @@ function General(props: { ws: Workspace }) {
 function Appearance() {
   const [theme, { refetch }] = createResource(() => window.caimex.theme.get())
   const [editing, setEditing] = createSignal<CustomTheme>()
+  // The sidebar's appearance button can change this while the page is open.
+  onMount(() => onCleanup(window.caimex.theme.onChange(() => void refetch())))
   const active = () => themes().active
   return (
     <>
@@ -610,7 +612,15 @@ function Account(props: { ws: Workspace; onConnections: () => void }) {
     <>
       <h3>Caimex account</h3>
       <Row
-        label={props.ws.signedIn() ? "Signed in" : props.ws.signedIn() === false ? "Not signed in" : "Checking…"}
+        label={
+          props.ws.signedIn()
+            ? props.ws.account()?.label
+              ? `Signed in as ${props.ws.account()!.label}`
+              : "Signed in"
+            : props.ws.signedIn() === false
+              ? "Not signed in"
+              : "Checking…"
+        }
         hint="Your Caimex sign-in is shared with the caimex command line and Caimex Code."
       >
         <Show when={props.ws.signedIn() === false}>
@@ -618,6 +628,16 @@ function Account(props: { ws: Workspace; onConnections: () => void }) {
             Sign in
           </button>
         </Show>
+        <Show when={props.ws.signedIn() && props.ws.account()?.ids.length}>
+          <button class="button" onClick={() => props.ws.signOut()}>
+            Sign out
+          </button>
+        </Show>
+      </Row>
+      <Row label="Manage your account" hint="Plan, usage and billing, on caimex.ai.">
+        <button class="button" onClick={() => void window.caimex.openExternal("https://caimex.ai")}>
+          Open caimex.ai
+        </button>
       </Row>
       <Row label="Other accounts" hint="OpenAI, Anthropic, xAI (Grok), Google and more, for their models and voices.">
         <button class="button" onClick={props.onConnections}>

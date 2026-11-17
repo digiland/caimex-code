@@ -179,6 +179,8 @@ ipcMain.handle("theme:set", (_event, theme: unknown) => {
   applyTheme(theme)
   mkdirSync(app.getPath("userData"), { recursive: true })
   writeFileSync(themeFile(), JSON.stringify({ theme }))
+  // Every window showing an appearance control follows the one that changed it.
+  window?.webContents.send("theme:changed", theme)
 })
 ipcMain.handle("app:info", () => ({ version: app.getVersion(), packaged: app.isPackaged }))
 ipcMain.handle("fs:exists", (_event, path: unknown) => typeof path === "string" && isAbsolute(path) && existsSync(path))

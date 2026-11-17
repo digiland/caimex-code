@@ -13,6 +13,7 @@ import {
   type PermissionReply,
   type Places,
   type Session,
+  type SignInAttempt,
 } from "./api"
 import { accessOf, rulesFor, type Access } from "./access"
 import { createCommands } from "./commands"
@@ -57,6 +58,22 @@ function store(key: string, value: unknown) {
 
 export type Workspace = ReturnType<typeof createWorkspace>
 
+export type SignInFlow =
+  | { stage: "starting" }
+  | { stage: "waiting"; attempt: SignInAttempt; code?: string; site?: string }
+  | { stage: "done" }
+  | { stage: "failed"; message: string }
+
+// The gateway's instructions read "Open <site> on any device and enter code: <code>".
+// The code is shown large so it can be checked against the browser; the site is for
+// signing in from another device.
+export function readDeviceCode(instructions: string) {
+  return {
+    code: /code:\s*([A-Z0-9][A-Z0-9-]{3,})/i.exec(instructions)?.[1],
+    site: /Open\s+(\S+)/.exec(instructions)?.[1]?.replace(/^https?:\/\//, ""),
+  }
+}
+
 // Everything the window knows, and everything it can do. Components read from here and
 // call these actions; none of them talk to the daemon on their own.
 export function createWorkspace(api: () => Api, reconnect: () => void) {
@@ -69,6 +86,15 @@ export function createWorkspace(api: () => Api, reconnect: () => void) {
     agents: [],
   })
   const [signedIn, setSignedIn] = createSignal<boolean>()
+  // The Caimex sign-in in use: every stored Caimex credential (signing out removes them
+  // all, or an older one would quietly take over) and a label worth showing. The service
+  // labels credentials "Caimex", "Caimex 2"…, so only an email-like label is shown.
+  const [account, setAccount] = createSignal<{ ids: string[]; label?: string }>()
+  // A sign-in in progress, shown by the sign-in screen or dialog (components/sign-in.tsx).
+  const [signInFlow, setSignInFlow] = createSignal<SignInFlow>()
+  // "Not now" on the welcome screen: the app opens without it until the next sign-out.
+  const [signInSkipped, setSignInSkipped] = createSignal<boolean>(stored("one.signin.skipped", false))
+  let signInRun = 0
   // The person's own agents (Library → Agents), as kept in the service config.
   const [ownAgents, setOwnAgents] = createSignal<OwnAgent[]>([])
   const [online, setOnline] = createSignal<boolean>()
@@ -219,7 +245,14 @@ export function createWorkspace(api: () => Api, reconnect: () => void) {
       .integration()
       .catch(() => undefined)
     const connected = !!integration && integration.connections.length > 0
-    if (connected) return void setSignedIn(true)
+    if (connected) {
+      const ids = integration.connections.flatMap((item) => (item.type === "credential" ? [item.id] : []))
+      const active = integration.connections[0]
+      const label = active?.type === "credential" ? active.label : undefined
+      setAccount({ ids, label: label?.includes("@") ? label : undefined })
+      return void setSignedIn(true)
+    }
+    setAccount(undefined)
     if (attempt < 4) {
       await new Promise((resolve) => setTimeout(resolve, 1200))
       return refreshAccount(attempt + 1)
@@ -824,25 +857,80 @@ export function createWorkspace(api: () => Api, reconnect: () => void) {
     },
     chooseProject,
     setTab,
+    // Device sign-in: the service asks the gateway for a code, the browser confirms it,
+    // and the service stores the credential. Each run gets a token, so a cancelled or
+    // restarted run stops polling instead of racing the new one.
     async signIn() {
+      const run = ++signInRun
+      const current = () => run === signInRun
+      setSignInFlow({ stage: "starting" })
       try {
         const attempt = await api().startSignIn("device")
-        await window.caimex.openExternal(attempt.url)
-        say("Finish signing in in your browser")
+        if (!current()) return void api().cancelSignIn(attempt.attemptID).catch(() => {})
+        setSignInFlow({ stage: "waiting", attempt, ...readDeviceCode(attempt.instructions) })
+        void window.caimex.openExternal(attempt.url)
         for (;;) {
           await new Promise((resolve) => setTimeout(resolve, 2000))
+          if (!current()) return
           const status = await api().signInStatus(attempt.attemptID)
+          if (!current()) return
           if (status.status === "pending") continue
           if (status.status === "complete") {
             setSignedIn(true)
+            setSignInSkipped(false)
+            store("one.signin.skipped", false)
+            setSignInFlow({ stage: "done" })
+            void refreshAccount()
             void refreshCatalog()
-            return say("Signed in")
+            setTimeout(() => current() && setSignInFlow(undefined), 1400)
+            return
           }
-          return say(status.status === "failed" ? status.message : "Sign-in timed out. Try again.")
+          return void setSignInFlow({
+            stage: "failed",
+            message:
+              status.status === "failed" ? status.message : "The code expired before it was confirmed. Try again.",
+          })
         }
       } catch (error) {
-        fail(error)
+        if (current())
+          setSignInFlow({ stage: "failed", message: error instanceof Error ? error.message : String(error) })
       }
+    },
+    // Close the sign-in, cancelling an attempt that is still waiting.
+    closeSignIn() {
+      signInRun++
+      const flow = signInFlow()
+      if (flow?.stage === "waiting") void api().cancelSignIn(flow.attempt.attemptID).catch(() => {})
+      setSignInFlow(undefined)
+    },
+    reopenSignIn() {
+      const flow = signInFlow()
+      if (flow?.stage === "waiting") void window.caimex.openExternal(flow.attempt.url)
+    },
+    skipSignIn() {
+      setSignInSkipped(true)
+      store("one.signin.skipped", true)
+    },
+    signOut() {
+      const ids = account()?.ids ?? []
+      if (!ids.length) return say("This sign-in comes from an environment variable; remove it to sign out.")
+      setConfirming({
+        title: "Sign out of Caimex?",
+        body: "Caimex models, web search and voice stop until you sign in again. This also signs out the caimex command line. Your chats and files stay on this Mac.",
+        action: "Sign out",
+        danger: true,
+        run: () =>
+          void Promise.all(ids.map((id) => api().signOut(id)))
+            .then(() => {
+              setAccount(undefined)
+              setSignedIn(false)
+              setSignInSkipped(false)
+              store("one.signin.skipped", false)
+              void refreshCatalog()
+              say("Signed out")
+            })
+            .catch(fail),
+      })
     },
     refreshSessions,
     reconnect,
@@ -950,6 +1038,9 @@ export function createWorkspace(api: () => Api, reconnect: () => void) {
     sessions,
     catalog,
     signedIn,
+    account,
+    signInFlow,
+    signInSkipped,
     online,
     version,
     active,

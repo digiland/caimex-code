@@ -150,14 +150,7 @@ export function Made(props: {
                       </Match>
                       <Match when={group.kind === "design"}>
                         <button class="made-card" onClick={() => setViewing(path)}>
-                          <span class="made-frame">
-                            <iframe
-                              src={previewURL(`${props.directory}/${path}`)}
-                              sandbox="allow-scripts"
-                              tabindex="-1"
-                              title={path}
-                            />
-                          </span>
+                          <DesignThumb src={previewURL(`${props.directory}/${path}`)} title={path} />
                           <span class="made-name">{path.split("/").at(-1)}</span>
                         </button>
                       </Match>
@@ -347,5 +340,38 @@ function Stage(props: {
         </Match>
       </Switch>
     </div>
+  )
+}
+
+// A design's first screen, drawn at desktop width and scaled to the card. The scale is
+// measured, not fixed, so the page fills the card at any panel width; a shimmer stands
+// in until the page has loaded.
+const DESIGN_WIDTH = 1280
+function DesignThumb(props: { src: string; title: string }) {
+  const [scale, setScale] = createSignal(0)
+  const [loaded, setLoaded] = createSignal(false)
+  let observer: ResizeObserver | undefined
+  onCleanup(() => observer?.disconnect())
+  return (
+    <span
+      class="made-frame"
+      classList={{ loading: !loaded() }}
+      ref={(element) => {
+        observer = new ResizeObserver(([entry]) => setScale(entry.contentRect.width / DESIGN_WIDTH))
+        observer.observe(element)
+      }}
+    >
+      <Show when={scale() > 0}>
+        <iframe
+          src={props.src}
+          sandbox="allow-scripts"
+          tabindex="-1"
+          loading="lazy"
+          title={props.title}
+          style={{ transform: `scale(${scale()})` }}
+          onLoad={() => setLoaded(true)}
+        />
+      </Show>
+    </span>
   )
 }

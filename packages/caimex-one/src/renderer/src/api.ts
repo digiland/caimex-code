@@ -20,6 +20,7 @@ declare global {
       theme: {
         get(): Promise<Theme>
         set(theme: Theme): Promise<void>
+        onChange(listener: (theme: Theme) => void): () => void
       }
       themes: {
         get(): Promise<ThemeState>

@@ -12,6 +12,11 @@ contextBridge.exposeInMainWorld("caimex", {
   theme: {
     get: () => ipcRenderer.invoke("theme:get"),
     set: (theme: string) => ipcRenderer.invoke("theme:set", theme),
+    onChange: (listener: (theme: string) => void) => {
+      const wrapped = (_event: unknown, theme: string) => listener(theme)
+      ipcRenderer.on("theme:changed", wrapped)
+      return () => void ipcRenderer.removeListener("theme:changed", wrapped)
+    },
   },
   themes: {
     get: () => ipcRenderer.invoke("themes:get"),

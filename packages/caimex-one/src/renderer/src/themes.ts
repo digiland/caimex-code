@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js"
-import type { CustomTheme, ThemeState } from "./api"
+import type { CustomTheme, Theme, ThemeState } from "./api"
 
 // A custom theme on top of the Caimex one. Two colours are enough: the rest of the
 // palette is mixed from the canvas and the accent the same way Caimex's own light and
@@ -180,3 +180,6 @@ export function visualVars() {
 
 export const currentAppearance = (): "light" | "dark" =>
   matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
+
+// What the one-click appearance button walks: macOS, light, dark, and round again.
+export const nextTheme = (theme: Theme): Theme => (theme === "light" ? "dark" : theme === "dark" ? "system" : "light")
