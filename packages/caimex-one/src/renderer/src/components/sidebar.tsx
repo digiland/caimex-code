@@ -3,6 +3,7 @@ import type { Session, Theme } from "../api"
 import { folderName, matches, relativeTime, tidyPath } from "../format"
 import { Icon, type IconName } from "../icons"
 import { KINDS } from "../threads"
+import { prefs } from "../prefs"
 import { NEW, type Workspace } from "../workspace"
 import { AgentList } from "./agents-page"
 import type { BrowseTab } from "./browse"
@@ -289,7 +290,7 @@ export function Sidebar(props: {
             <CaimexMark size={28} />
           </span>
           <span class="account-text">
-            <span class="account-name truncate">Caimex</span>
+            <span class="account-name truncate">{prefs.accountName.trim() || "Caimex"}</span>
             <span class="account-state">
               {ws.signedIn() ? "Signed in" : ws.signedIn() === false ? "Sign in" : "Checking…"}
             </span>

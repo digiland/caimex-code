@@ -702,6 +702,14 @@ function Permission(props: {
 function Account(props: { ws: Workspace; onConnections: () => void }) {
   return (
     <>
+      <Row label="Your name" hint="Shown beside your sign-in in the sidebar. The Caimex key doesn't carry one.">
+        <input
+          class="field narrow"
+          placeholder="Caimex"
+          value={prefs.accountName}
+          onInput={(event) => setPref("accountName", event.currentTarget.value)}
+        />
+      </Row>
       <Row
         label={
           props.ws.signedIn()
