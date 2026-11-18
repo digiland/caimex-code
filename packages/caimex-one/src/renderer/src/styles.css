@@ -2467,47 +2467,207 @@ pre .hunk {
   max-height: 82vh;
 }
 
-/* ---- image studio ------------------------------------------------------------ */
+/* ---- image studio ------------------------------------------------------------
+   The picture is the page: a dark-neutral stage with the prompt under it and the
+   picture's actions over it, settings in a slim column. Wide enough to judge a picture
+   at a glance, and on a narrow window the column goes under the stage. */
 .dialog.image-studio {
-  width: min(1180px, calc(100vw - 48px));
-  height: min(780px, calc(100vh - 80px));
+  width: min(1240px, calc(100vw - 48px));
+  height: min(820px, calc(100vh - 64px));
   display: grid;
-  grid-template-columns: 1fr 340px;
+  grid-template-columns: minmax(0, 1fr) 292px;
   overflow: hidden;
 }
 .overlay:has(.image-studio) {
-  padding-top: 40px;
+  padding-top: 32px;
 }
-.is-stage {
-  position: relative;
+.is-main {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
   background: var(--side);
   border-right: 0.5px solid var(--line-strong);
 }
-.is-stage > img {
+.is-top {
+  height: 48px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px 0 16px;
+}
+.is-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 13.5px;
+  margin-right: auto;
+}
+.is-title svg {
+  color: var(--muted);
+}
+.is-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--raised);
+  border: 0.5px solid var(--line);
+}
+.is-actions .ghost {
+  height: 28px;
+  min-width: 28px;
+  gap: 6px;
+  font-size: 12.5px;
+}
+.is-actions .ghost.danger:hover {
+  color: var(--run);
+}
+/* One cell exactly the stage's size, so a picture's max-height/-width of 100% mean
+   the stage and it scales down whole instead of being cut. */
+.is-stage {
+  position: relative;
   flex: 1;
   min-height: 0;
-  object-fit: contain;
-  padding: 20px;
-  width: 100%;
-}
-.is-empty {
-  flex: 1;
   display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 12px;
-  color: var(--faint);
-  text-align: center;
-  padding: 40px;
-  max-width: 380px;
-  margin: 0 auto;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  padding: 8px 20px 12px;
+  overflow: hidden;
+  container: stage / size;
 }
-.is-busy {
+.is-picture {
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+  animation: is-arrive 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes is-arrive {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+.is-grid {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  min-height: 0;
+}
+.is-grid.four {
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+.is-grid button {
+  min-height: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: var(--raised);
+  border: 2px solid transparent;
+}
+.is-grid button:hover {
+  border-color: var(--faint);
+}
+.is-grid img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.is-back {
   position: absolute;
-  top: 16px;
+  top: 14px;
+  left: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 99px;
+  background: var(--raised);
+  border: 0.5px solid var(--line-strong);
+  font-size: 12px;
+}
+.is-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 400px;
+  text-align: center;
+  color: var(--muted);
+}
+.is-state h2 {
+  margin: 4px 0 0;
+  font: 650 18px/1.25 var(--display);
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+.is-state p {
+  margin: 0;
+  line-height: 1.5;
+}
+.is-state .button {
+  margin-top: 6px;
+}
+.is-state-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: var(--raised);
+  border: 0.5px solid var(--line-strong);
+  color: var(--text);
+}
+/* Sized by height (the shape sets the width), so a short stage never overflows. */
+.is-frame,
+.is-skeleton {
+  height: min(240px, 55cqh);
+  width: auto;
+  max-width: 100%;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  color: var(--faint);
+  border: 1.5px dashed var(--line-strong);
+  transition: aspect-ratio 0.2s;
+}
+.is-skeleton {
+  border: 0;
+  background: linear-gradient(100deg, var(--raised) 30%, var(--hover) 50%, var(--raised) 70%) 0 0 / 300% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+.is-command {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 0.5px solid var(--line-strong);
+  background: var(--raised);
+  color: var(--text);
+}
+.is-command code {
+  font: 500 13px var(--mono);
+}
+.is-fine {
+  font-size: 12px;
+  color: var(--faint);
+}
+.is-busy,
+.is-note {
+  position: absolute;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -2517,26 +2677,108 @@ pre .hunk {
   border-radius: 99px;
   background: var(--raised);
   border: 0.5px solid var(--line-strong);
+  box-shadow: var(--shadow);
   font-size: 13px;
+  white-space: nowrap;
+}
+.is-busy {
+  top: 14px;
+}
+.is-note {
+  bottom: 14px;
+  color: var(--muted);
+}
+.is-compose {
+  flex: none;
+  margin: 0 20px 12px;
+  border-radius: 14px;
+  border: 0.5px solid var(--line-strong);
+  background: var(--raised);
+  box-shadow: var(--lift, none);
+}
+.is-compose:focus-within {
+  border-color: var(--faint);
+}
+.is-prompt {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  max-height: 160px;
+  padding: 12px 14px 4px;
+  border: 0;
+  background: none;
+  resize: none;
+  field-sizing: content;
+  line-height: 1.45;
+  font-size: 14px;
+}
+.is-prompt:focus {
+  outline: none;
+}
+.is-compose-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 8px;
+}
+.is-warn {
+  font-size: 12px;
+  color: var(--write);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.is-go {
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.is-go kbd {
+  color: inherit;
+  opacity: 0.55;
+  background: none;
+  border: 0;
+}
+.is-error {
+  margin: 10px 10px 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 6px 8px 12px;
+  border-radius: 8px;
+  background: var(--del-bg);
+  font-size: 13px;
+  user-select: text;
+}
+.is-error .ghost {
+  margin-left: auto;
+  flex: none;
 }
 .is-strip {
   display: flex;
   gap: 6px;
-  padding: 10px 12px;
+  padding: 10px 20px 14px;
   overflow-x: auto;
-  border-top: 0.5px solid var(--line-strong);
   flex: none;
 }
 .is-strip button {
   flex: none;
-  width: 64px;
-  height: 64px;
-  border-radius: 7px;
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
   overflow: hidden;
   border: 2px solid transparent;
+  opacity: 0.8;
+  transition: opacity 0.12s;
+}
+.is-strip button:hover {
+  opacity: 1;
 }
 .is-strip button.current {
   border-color: var(--text);
+  opacity: 1;
 }
 .is-strip img {
   width: 100%;
@@ -2544,71 +2786,136 @@ pre .hunk {
   object-fit: cover;
   display: block;
 }
-.is-controls {
+.is-side {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 16px;
+  padding: 14px 16px 18px;
   overflow-y: auto;
+  min-height: 0;
 }
-.is-controls header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 4px;
-}
-.is-controls header .filters button {
-  padding: 0 18px;
-}
-.is-controls h4 {
-  margin: 8px 0 0;
-  font-size: 12px;
+.is-side h4 {
+  margin: 10px 0 0;
+  font-size: 11.5px;
   font-weight: 600;
-  color: var(--muted);
+  letter-spacing: 0.02em;
+  color: var(--faint);
 }
-.is-prompt {
-  height: 110px;
-  padding: 10px 12px;
-  resize: vertical;
-  line-height: 1.45;
+.is-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
 }
-.is-row {
+.is-modes button {
+  justify-content: center;
+}
+.is-side .menu {
   display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
+}
+.is-model {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
   align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 0.5px solid var(--line-strong);
+  background: var(--raised);
+  text-align: left;
+}
+.is-model:hover:not(:disabled) {
+  border-color: var(--faint);
+}
+.is-model-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.is-model-detail {
+  font-size: 11.5px;
+  color: var(--muted);
 }
 .is-styles {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 4px;
 }
-.is-styles button {
+.is-styles button,
+.is-shapes button {
   height: 30px;
   border-radius: 7px;
   border: 0.5px solid var(--line-strong);
   font-size: 12.5px;
   color: var(--muted);
 }
-.is-styles button.current {
+.is-styles button:hover,
+.is-shapes button:hover {
+  color: var(--text);
+}
+.is-styles button.current,
+.is-shapes button.current {
   border-color: var(--text);
   color: var(--text);
   background: var(--hover);
 }
-select.field {
-  appearance: auto;
+.is-shapes {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
 }
-.is-go {
-  margin-top: auto;
-  height: 38px;
+.is-shapes button {
+  height: 52px;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 5px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
-.is-go kbd {
-  color: inherit;
-  opacity: 0.6;
+.is-shape {
+  display: block;
+  border-radius: 2px;
+  border: 1.5px solid currentColor;
+}
+.is-count {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+.is-count button {
+  justify-content: center;
+}
+/* A narrow window: settings under the stage, scrolling with it. */
+@media (max-width: 900px) {
+  .dialog.image-studio {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .is-main {
+    border-right: 0;
+    border-bottom: 0.5px solid var(--line-strong);
+  }
+  .is-side {
+    max-height: 34vh;
+  }
+  .is-state p {
+    font-size: 12.5px;
+  }
+}
+/* A short stage keeps the frame and drops the words under it. */
+@container stage (max-height: 240px) {
+  .is-state > p,
+  .is-fine {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .is-picture,
+  .is-skeleton {
+    animation: none;
+  }
 }
 
 .line-preview {
@@ -4837,4 +5144,200 @@ button.turn-stats[aria-expanded="true"] {
 }
 :root:not([data-platform="darwin"]) .no-sidebar .agent-head {
   padding-left: 14px;
+}
+
+/* ---- pictures in a chat (components/chat-image.tsx) -----------------------------------
+   Part of what the assistant said, so it sits in the reading column at a size you can
+   see without opening it: up to 440px across, never taller than half the window. */
+.chat-image {
+  margin: 10px 0 14px;
+  width: fit-content;
+  max-width: min(440px, 100%);
+}
+.chat-image-frame {
+  display: block;
+  padding: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 0.5px solid var(--line-strong);
+  background: var(--raised);
+  cursor: zoom-in;
+}
+.chat-image-frame img {
+  display: block;
+  max-width: 100%;
+  max-height: 50vh;
+  object-fit: contain;
+  animation: is-arrive 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.chat-image figcaption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  min-width: 0;
+}
+.chat-image-caption {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-image-actions {
+  display: flex;
+  gap: 2px;
+  flex: none;
+}
+.chat-image-actions .ghost {
+  gap: 5px;
+  font-size: 12px;
+}
+.chat-image-meta {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--faint);
+}
+.chat-image-pending {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.chat-image-pending > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 440px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-image-skeleton {
+  width: min(320px, 70vw);
+  aspect-ratio: 1;
+  border-radius: 12px;
+  background: linear-gradient(100deg, var(--raised) 30%, var(--hover) 50%, var(--raised) 70%) 0 0 / 300% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+.chat-image-failed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--del-bg);
+  font-size: 13px;
+  user-select: text;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-image-frame img,
+  .chat-image-skeleton {
+    animation: none;
+  }
+}
+.md img.md-local-image {
+  display: block;
+  max-width: min(440px, 100%);
+  max-height: 50vh;
+  border-radius: 12px;
+  border: 0.5px solid var(--line-strong);
+}
+
+/* ---- what the assistant said on the way (transcript.tsx, Aside) ----------------------
+   Folded to one quiet line, like a step: the answer is the reply, this is how it got
+   there. Opened, it reads as ordinary text again. */
+.aside {
+  margin: 2px 0 6px;
+}
+.aside-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 3px 0;
+  color: var(--faint);
+  font-size: 13px;
+  text-align: left;
+}
+.aside-line:hover {
+  color: var(--muted);
+}
+.aside-line svg {
+  flex: none;
+}
+.aside.open .aside-line .truncate {
+  display: none;
+}
+.aside.open .md {
+  color: var(--muted);
+  font-size: 14px;
+}
+.chat-image-elapsed {
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+}
+
+/* ---- what it learned (components/learned.tsx) -----------------------------------------
+   A quiet ledger under the reply: one line per thing it will remember, with the kind of
+   thing it is and a way to take it back. Mint marks it as live learning, like a thread
+   at work; a forgotten line keeps its place, struck through. */
+.learned {
+  margin: 10px 0 4px;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-radius: 10px;
+  border: 0.5px solid var(--line-strong);
+  border-left: 2px solid var(--mint);
+  background: color-mix(in srgb, var(--mint) 5%, transparent);
+  font-size: 12.5px;
+}
+.learned-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.learned-item > svg {
+  flex: none;
+  color: var(--mint-ink);
+}
+.learned-kind {
+  flex: none;
+  color: var(--faint);
+  font-weight: 500;
+}
+.learned-kind::after {
+  content: ":";
+}
+.learned-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.learned-undo {
+  flex: none;
+  font-size: 12px;
+}
+.learned-state {
+  flex: none;
+  font-size: 12px;
+  color: var(--faint);
+}
+.learned-item.gone .learned-text {
+  color: var(--faint);
+  text-decoration: line-through;
+}
+.learned-item.gone > svg {
+  color: var(--faint);
 }

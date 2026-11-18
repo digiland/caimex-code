@@ -88,6 +88,12 @@ contextBridge.exposeInMainWorld("caimex", {
     allow: (directory: string) => ipcRenderer.invoke("preview:allow", directory),
     saveImages: (input: unknown) => ipcRenderer.invoke("studio:saveImages", input),
     readImage: (path: string) => ipcRenderer.invoke("studio:readImage", path),
+    imageCatalog: () => ipcRenderer.invoke("studio:imageCatalog"),
+    allowImage: (path: string) => ipcRenderer.invoke("studio:allowImage", path),
+    keepImage: (input: { directory: string; path: string }) => ipcRenderer.invoke("studio:keepImage", input),
+    copyImage: (path: string) => ipcRenderer.invoke("studio:copyImage", path),
+    saveImageAs: (path: string) => ipcRenderer.invoke("studio:saveImageAs", path),
+    trashImage: (path: string) => ipcRenderer.invoke("studio:trashImage", path),
     export: (input: unknown) => ipcRenderer.invoke("studio:export", input),
     saveText: (input: unknown) => ipcRenderer.invoke("studio:saveText", input),
   },
@@ -95,6 +101,12 @@ contextBridge.exposeInMainWorld("caimex", {
     read: () => ipcRenderer.invoke("memory:read"),
     write: (store: string, entries: string[]) => ipcRenderer.invoke("memory:write", store, entries),
     switch: (on: boolean) => ipcRenderer.invoke("memory:switch", on),
+    learned: (sessionID: string) => ipcRenderer.invoke("memory:learned", sessionID),
+    onChange: (listener: () => void) => {
+      const wrapped = () => listener()
+      ipcRenderer.on("memory:changed", wrapped)
+      return () => void ipcRenderer.removeListener("memory:changed", wrapped)
+    },
   },
   removeLearnedSkill: (path: string) => ipcRenderer.invoke("skills:removeLearned", path),
   agents: {

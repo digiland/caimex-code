@@ -1,4 +1,15 @@
-import { createContext, createMemo, createResource, createSignal, For, Match, Show, Switch, useContext } from "solid-js"
+import {
+  createContext,
+  createMemo,
+  createResource,
+  createSignal,
+  For,
+  Match,
+  onCleanup,
+  Show,
+  Switch,
+  useContext,
+} from "solid-js"
 import {
   isAssistant,
   isInterruption,
@@ -12,13 +23,26 @@ import {
   type TextPart,
   type ToolPart,
   type UserMessage,
+  type LearnedEntry,
 } from "../api"
 import type { Conversation } from "../conversations"
 import { compact, duration, tidyPath } from "../format"
 import { continuationRound, goalObjective, isGoalPrompt, withoutMarkers } from "../goals"
 import { Icon } from "../icons"
 import { Markdown } from "./markdown"
+import { forget, learnedIn, LearnedNotes, lessonOf, remember } from "./learned"
 import { isVisual, Visual } from "./visual"
+import {
+  ChatImage,
+  EditImageContext,
+  ImageRequest,
+  ImageResultsContext,
+  imageResults,
+  isImageJob,
+  isImageNotice,
+  jobOf,
+  KeepImagesContext,
+} from "./chat-image"
 import { prefs } from "../prefs"
 import { local } from "../keys"
 
@@ -31,10 +55,22 @@ type Segment =
   | { key: string; kind: "work"; parts: (ToolPart | ReasoningPart)[] }
   // A page the agent showed with show_visual: part of what it said, not of its work.
   | { key: string; kind: "visual"; part: ToolPart }
+  // A picture the assistant asked the image tool for (chat-image.tsx): where it asked,
+  // a placeholder until it is done; where it arrived, the picture.
+  | { key: string; kind: "image"; part: ToolPart }
+  | { key: string; kind: "picture"; jobID: string }
 type Block =
   | { key: string; kind: "user"; message: UserMessage }
   // `turnID` is the question this reply answers: what the service calls a turn.
-  | { key: string; kind: "reply"; turnID?: string; steps: AssistantMessage[]; segments: Segment[] }
+  | {
+      key: string
+      kind: "reply"
+      turnID?: string
+      // What the person said that this reply answers (more than one if they steered it).
+      asks: string[]
+      steps: AssistantMessage[]
+      segments: Segment[]
+    }
   | { key: string; kind: "note"; text: string }
 
 // Reads structure only (ids, part types), never text or tool state, so a streaming
@@ -44,8 +80,11 @@ function blocksOf(messages: Message[]) {
   let reply: Extract<Block, { kind: "reply" }> | undefined
   let turnID: string | undefined
   let rounds = 0
+  let asks: string[] = []
   for (const message of messages) {
     if (isUser(message)) {
+      if (reply) asks = []
+      asks.push(message.id)
       // A run that was steered mid-way is still one turn, counted from its first question.
       if (reply || !turnID) turnID = message.id
       reply = undefined
@@ -65,6 +104,13 @@ function blocksOf(messages: Message[]) {
       })
       continue
     }
+    // A finished picture is shown in the reply at the point it arrived, just before
+    // what the assistant says about it; the reply carries on around it.
+    if (isImageNotice(message)) {
+      const jobID = (message as { metadata?: { jobID?: string } }).metadata?.jobID
+      if (reply && jobID) reply.segments.push({ key: message.id, kind: "picture", jobID })
+      continue
+    }
     if (message.type === "compaction") {
       reply = undefined
       blocks.push({ key: message.id, kind: "note", text: "Earlier conversation was summarized to free up room" })
@@ -72,7 +118,7 @@ function blocksOf(messages: Message[]) {
     }
     if (!isAssistant(message)) continue
     if (!reply) {
-      reply = { key: message.id, kind: "reply", turnID, steps: [], segments: [] }
+      reply = { key: message.id, kind: "reply", turnID, asks, steps: [], segments: [] }
       blocks.push(reply)
     }
     reply.steps.push(message)
@@ -80,6 +126,7 @@ function blocksOf(messages: Message[]) {
       const key = `${message.id}:${index}`
       if (part.type === "text") return void reply!.segments.push({ key, kind: "text", part })
       if (isVisual(part)) return void reply!.segments.push({ key, kind: "visual", part: part as ToolPart })
+      if (isImageJob(part)) return void reply!.segments.push({ key, kind: "image", part: part as ToolPart })
       const last = reply!.segments.at(-1)
       if (last?.kind === "work") last.parts.push(part)
       else reply!.segments.push({ key, kind: "work", parts: [part] })
@@ -108,6 +155,12 @@ export function Transcript(props: {
   turnChanges: (turnID: string) => Promise<DiffFile[]>
   onShowChanges: () => void
   onPreview: (path: string) => void
+  // Open a picture in the image studio.
+  onEditImage?: (path: string) => void
+  // Where learned skills live, to take one back from a reply's "Learned" notes.
+  workRoot?: string
+  // A chat's folder, where the pictures it makes are kept (unset for code threads).
+  keepImagesIn?: string
 }) {
   const blocks = createMemo(() => blocksOf(props.conversation.messages))
   // 👍 / 👎 given in this thread, by the id of the reply's last step.
@@ -115,8 +168,25 @@ export function Transcript(props: {
     () => props.sessionID,
     async (sessionID) => new Map((await window.caimex.feedback.session(sessionID)).map((item) => [item.messageID, item])),
   )
+  // What the work plugin learned on its own from this thread, refreshed whenever memory changes.
+  const [journal, { refetch: refetchJournal }] = createResource(
+    () => props.sessionID,
+    (sessionID) => window.caimex.memory.learned(sessionID).catch(() => []),
+  )
+  onCleanup(window.caimex.memory.onChange(() => void refetchJournal()))
+  // A 👎 with a note is also a lesson: it goes into the assistant's notes, read with
+  // every request, so the next reply starts from it. Taking the rating back takes the
+  // lesson back too.
   const rate = async (input: RateInput) => {
+    const before = ratings.latest?.get(input.messageID)
     const saved = await window.caimex.feedback.set({ ...input, sessionID: props.sessionID })
+    try {
+      if (before?.rating === "down" && before.note && before.note !== saved?.note)
+        await forget("notes", lessonOf(before.note))
+      if (saved?.rating === "down" && saved.note) await remember("notes", lessonOf(saved.note))
+    } catch {
+      // The rating stands without its lesson; memory may be switched off.
+    }
     const next = new Map(ratings.latest ?? [])
     if (saved) next.set(saved.messageID, saved)
     else next.delete(input.messageID)
@@ -151,8 +221,14 @@ export function Transcript(props: {
       ),
   )
 
+  // Finished image jobs, for the cards that show them.
+  const images = createMemo(() => imageResults(props.conversation.messages))
+
   return (
     <PreviewContext.Provider value={props.onPreview}>
+      <ImageResultsContext.Provider value={images}>
+      <EditImageContext.Provider value={props.onEditImage}>
+      <KeepImagesContext.Provider value={props.keepImagesIn}>
       <div class="transcript" data-ui="transcript">
         <For each={keys()}>
           {(key) => {
@@ -182,6 +258,8 @@ export function Transcript(props: {
                     onShowChanges={props.onShowChanges}
                     rating={ratings.latest?.get((block() as Extract<Block, { kind: "reply" }>).steps.at(-1)?.id ?? "")}
                     onRate={rate}
+                    journal={journal.latest ?? []}
+                    workRoot={props.workRoot}
                   />
                 </Match>
               </Switch>
@@ -210,6 +288,9 @@ export function Transcript(props: {
           </div>
         </Show>
       </div>
+      </KeepImagesContext.Provider>
+      </EditImageContext.Provider>
+      </ImageResultsContext.Provider>
     </PreviewContext.Provider>
   )
 }
@@ -302,6 +383,33 @@ function UserSaid(props: UserProps & { text: string; goal: boolean; images: stri
   )
 }
 
+// The start of a stretch of text, for telling repeated thinking apart: case, spacing
+// and punctuation aside.
+const opening = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .slice(0, 80)
+
+// Something the assistant said on the way, folded to its first line; a click opens it.
+function Aside(props: { text: string }) {
+  const [open, setOpen] = createSignal(false)
+  return (
+    <Show when={props.text.trim()}>
+      <div class="aside" classList={{ open: open() }} data-ui="aside">
+        <button class="aside-line" aria-expanded={open()} onClick={() => setOpen(!open())}>
+          <Icon name="chat" size={12} />
+          <span class="truncate">{props.text.replace(/\s+/g, " ").trim()}</span>
+        </button>
+        <Show when={open()}>
+          <Markdown text={props.text} />
+        </Show>
+      </div>
+    </Show>
+  )
+}
+
 function Reply(props: {
   block: Extract<Block, { kind: "reply" }>
   live: boolean
@@ -312,6 +420,10 @@ function Reply(props: {
   onShowChanges: () => void
   rating?: Rating
   onRate: (input: RateInput) => Promise<void>
+  // What the work plugin learned on its own in this thread.
+  journal: LearnedEntry[]
+  // Where learned skills live (<work>/.skills), to take one back.
+  workRoot?: string
 }) {
   const keys = createMemo(() => props.block.segments.map((segment) => segment.key))
   const tools = () =>
@@ -374,6 +486,41 @@ function Reply(props: {
     })
   }
   const byKey = createMemo(() => new Map(props.block.segments.map((segment) => [segment.key, segment])))
+  const images = useContext(ImageResultsContext)
+  // What each stretch of text is. Only the answer reads as the reply: text written on
+  // the way (before it went on to do more) folds to one line, and text that repeats
+  // the model's own reasoning (some models say their thinking out loud) is dropped.
+  const roles = createMemo(() => {
+    const segments = props.block.segments
+    const thoughts = segments.flatMap((segment) =>
+      segment.kind === "work"
+        ? segment.parts.flatMap((part) => (part.type === "reasoning" && part.text ? [opening(part.text)] : []))
+        : [],
+    )
+    const roles = new Map<string, "answer" | "aside" | "hidden">()
+    // Text written while a picture is still being made ("I've started on it…") is
+    // narration too, even before anything follows it.
+    const done = images()
+    let waiting = false
+    segments.forEach((segment, index) => {
+      if (segment.kind === "image") {
+        const job = jobOf(segment.part)
+        waiting = segment.part.state.status !== "error" && !(job && done.has(job))
+        return
+      }
+      if (segment.kind === "picture") waiting = false
+      if (segment.kind !== "text") return
+      if (waiting) return void roles.set(segment.key, "aside")
+      const text = withoutMarkers(segment.part.text).trim()
+      const final = !segments.slice(index + 1).some((later) => later.kind !== "text")
+      // The answer always shows, even when it repeats the thinking word for word (some
+      // models answer with their last thought); only words on the way are dropped.
+      if (!final && text && thoughts.some((thought) => thought && opening(text) === thought))
+        return roles.set(segment.key, "hidden")
+      roles.set(segment.key, final ? "answer" : "aside")
+    })
+    return roles
+  })
   const failure = () => {
     const error = props.block.steps.findLast((step) => step.error)?.error
     return error && !isInterruption(error) ? (error.message ?? "The run failed") : undefined
@@ -401,10 +548,13 @@ function Reply(props: {
           const segment = () => byKey().get(key)
           return (
             <Switch>
-              <Match when={segment()?.kind === "text"}>
+              <Match when={segment()?.kind === "text" && roles().get(key) === "answer"}>
                 <Show when={withoutMarkers((segment() as Extract<Segment, { kind: "text" }>).part.text).trim()}>
                   <Markdown text={withoutMarkers((segment() as Extract<Segment, { kind: "text" }>).part.text)} />
                 </Show>
+              </Match>
+              <Match when={segment()?.kind === "text" && roles().get(key) === "aside" && prefs.steps !== "answer"}>
+                <Aside text={withoutMarkers((segment() as Extract<Segment, { kind: "text" }>).part.text)} />
               </Match>
               <Match when={segment()?.kind === "visual"}>
                 <Visual
@@ -412,6 +562,12 @@ function Reply(props: {
                   base={props.base}
                   onPreview={preview}
                 />
+              </Match>
+              <Match when={segment()?.kind === "image"}>
+                <ImageRequest part={(segment() as Extract<Segment, { kind: "image" }>).part} />
+              </Match>
+              <Match when={segment()?.kind === "picture"}>
+                <ChatImage jobID={(segment() as Extract<Segment, { kind: "picture" }>).jobID} />
               </Match>
               <Match when={segment()?.kind === "work"}>
                 <WorkRun
@@ -457,6 +613,12 @@ function Reply(props: {
           <span class="add">+{changed().reduce((sum, file) => sum + file.additions, 0)}</span>
           <span class="del">−{changed().reduce((sum, file) => sum + file.deletions, 0)}</span>
         </button>
+      </Show>
+      <Show when={!props.live}>
+        <LearnedNotes
+          items={learnedIn(props.block.steps, props.rating, props.journal, props.block.asks)}
+          workRoot={props.workRoot}
+        />
       </Show>
       <Show when={!props.live && text().trim()}>
         <div class="reply-actions">

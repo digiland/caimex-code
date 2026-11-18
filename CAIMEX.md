@@ -105,6 +105,14 @@ upstream merges stay easy.
   `/models?kind=image` and registers them with `type: "image"` and the
   `openai-compatible/images` package, so `/api/experimental/generate/image` and the
   `image_generate` tool work through the gateway with the Caimex sign-in.
+  Flux (`DEFAULT_IMAGE_MODEL`, flux-3-image-klein) is the default picture model: it is
+  marked newest (`time.released`), since the tool takes the newest image model first. A
+  model the gateway lists as `image-edit` also takes `image` input, so the tool can hand
+  Flux a picture to change. Caimex One's studio prefers Flux too (`images.tsx`, `pick`).
+- `packages/ai/src/protocols/openai-images.ts`: an edit with one picture uploads it as `image`,
+  several as `image[]`. The gateway reads only `image` and answers a lone `image[]` with
+  "At least one image is required" (checked 2026-11-18), so changing a picture failed;
+  OpenAI accepts either. Drop this if the gateway learns `image[]`.
 - `packages/caimex-voice`: speech models are discovered, not assumed. The gateway enables only some
   models per client; for Caimex Code it has refused `whisper-1` and `tts-1` (403) while its
   Voxtral transcription models answered 502. The plugin lists `kind=stt`/`tts` with the

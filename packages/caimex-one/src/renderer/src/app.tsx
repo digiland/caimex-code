@@ -273,6 +273,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
                       onShowChanges={() => setPanelOpen(true)}
                       onPreview={preview}
                       onImages={() => void openStudio()}
+                      onEditImage={(path) => void openStudio(path)}
                       sidebarOpen={sidebarOpen()}
                       onToggleSidebar={() => setSidebarOpen(true)}
                     />
@@ -326,6 +327,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
                     onShowChanges={() => setPanelOpen(true)}
                     onPreview={preview}
                     onImages={() => void openStudio()}
+                    onEditImage={(path) => void openStudio(path)}
                     sidebarOpen={sidebarOpen()}
                     onToggleSidebar={() => setSidebarOpen(true)}
                   />
@@ -354,6 +356,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
                   onShowChanges={() => {}}
                   onPreview={preview}
                   onImages={() => void openStudio()}
+                  onEditImage={(path) => void openStudio(path)}
                   sidebarOpen
                   onToggleSidebar={() => {}}
                 />
@@ -423,6 +426,16 @@ function Shell(props: { api: Api; reconnect: () => void }) {
             api={props.api}
             directory={open().directory}
             start={open().start}
+            signedIn={ws.signedIn}
+            version={ws.version}
+            onSignIn={() => {
+              setStudio(undefined)
+              void ws.signIn()
+            }}
+            onUse={(path) => {
+              const id = ws.current()?.id
+              if (id) ws.seedComposer(id, `${path} `, true)
+            }}
             onClose={() => {
               setStudio(undefined)
               // What was made shows up under Made.

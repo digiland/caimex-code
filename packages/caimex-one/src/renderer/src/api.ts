@@ -87,6 +87,12 @@ declare global {
           images: { data: string; mime: string }[]
         }): Promise<string[]>
         readImage(path: string): Promise<{ data: string; mime: string; name: string }>
+        imageCatalog(): Promise<ImageCatalogEntry[]>
+        allowImage(path: string): Promise<boolean>
+        keepImage(input: { directory: string; path: string }): Promise<string>
+        copyImage(path: string): Promise<void>
+        saveImageAs(path: string): Promise<string | undefined>
+        trashImage(path: string): Promise<void>
         export(input: { path: string; format: "png" | "pdf"; width?: number; height?: number }): Promise<string>
         saveText(input: { directory: string; name: string; text: string }): Promise<string>
       }
@@ -94,6 +100,9 @@ declare global {
         read(): Promise<{ on: boolean; stores: { user: string[]; notes: string[] } }>
         write(store: "user" | "notes", entries: string[]): Promise<void>
         switch(on: boolean): Promise<void>
+        // What the work plugin learned by itself in a thread, by the message it came from.
+        learned(sessionID: string): Promise<LearnedEntry[]>
+        onChange(listener: () => void): () => void
       }
       removeLearnedSkill(path: string): Promise<void>
       agents: {
@@ -195,6 +204,13 @@ export type OwnAgent = {
 }
 export type McpServer = { name: string; status: { status: string; error?: string } }
 export type GeneratedImage = { data: string; mime: string }
+// The gateway's own word on an image model (main/studio.ts): maker, price, editing.
+export type LearnedEntry = { messageID: string; time: number } & (
+  | { kind: "memory"; store: "user" | "notes"; text: string }
+  | { kind: "skill"; name: string; description: string; path: string }
+)
+
+export type ImageCatalogEntry = { id: string; maker?: string; perImage?: number; edits: boolean; featured: boolean }
 export type ModelRef = { id: string; providerID: string }
 export type Agent = { id: string; mode: string; description?: string; hidden?: boolean }
 export type Project = { id: string; canonical: string; vcs?: string; time?: { active?: number } }
@@ -453,11 +469,12 @@ export function createApi(connection: Extract<Connection, { ok: true }>) {
     return response.json()
   }
 
-  async function post(path: string, body?: unknown): Promise<unknown> {
+  async function post(path: string, body?: unknown, signal?: AbortSignal): Promise<unknown> {
     const response = await fetch(connection.url + path, {
       method: "POST",
       headers: { authorization, "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
     })
     if (!response.ok) throw await failure(response, path)
     const text = await response.text()
@@ -589,15 +606,19 @@ export function createApi(connection: Extract<Connection, { ok: true }>) {
     reloadLocation: (directory: string) =>
       send(`/api/location/reload?location%5Bdirectory%5D=${encodeURIComponent(directory)}`),
     // Stateless: nothing is stored by the service; the app saves what it keeps.
-    generateImage: async (input: {
-      model: ModelRef
-      prompt: string
-      n?: number
-      aspect?: string
-      images?: { data: string; mime: string; name?: string }[]
-    }) =>
+    // `signal` stops waiting for the answer; the gateway may still finish (and charge).
+    generateImage: async (
+      input: {
+        model: ModelRef
+        prompt: string
+        n?: number
+        aspect?: string
+        images?: { data: string; mime: string; name?: string }[]
+      },
+      signal?: AbortSignal,
+    ) =>
       (
-        (await post("/api/experimental/generate/image", input)) as {
+        (await post("/api/experimental/generate/image", input, signal)) as {
           data: { images: GeneratedImage[]; cost?: number }
         }
       ).data,

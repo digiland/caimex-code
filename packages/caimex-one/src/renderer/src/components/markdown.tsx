@@ -1,7 +1,9 @@
 import DOMPurify from "dompurify"
 import { marked } from "marked"
-import { createEffect, createMemo, onCleanup } from "solid-js"
+import { createEffect, createMemo, onCleanup, useContext } from "solid-js"
 import { highlight } from "../highlight"
+import { ImageResultsContext, sameImage } from "./chat-image"
+import { previewURL } from "../preview"
 
 // Model output is untrusted HTML once parsed. Sanitize it, and send links to the
 // system browser (the main process turns target=_blank into shell.openExternal).
@@ -50,12 +52,44 @@ function enhance(root: HTMLElement) {
   }
 }
 
+// A reply that links a picture on this computer (![…](/path/to/image.png)). The page
+// can't load file paths, so each is shown through the preview once the main process
+// allows that one file; one already shown in a picture card is dropped, not doubled.
+function localImages(root: HTMLElement, shown: string[]) {
+  for (const img of root.querySelectorAll<HTMLImageElement>("img")) {
+    const source = img.getAttribute("src") ?? ""
+    if (!source.startsWith("/") || img.dataset.local) continue
+    const path = decodeURI(source)
+    img.dataset.local = "1"
+    if (shown.some((other) => sameImage(other, path))) {
+      const parent = img.parentElement
+      img.remove()
+      if (parent?.tagName === "P" && !parent.textContent?.trim() && !parent.children.length) parent.remove()
+      continue
+    }
+    img.removeAttribute("src")
+    img.classList.add("md-local-image")
+    void window.caimex.studio
+      .allowImage(path)
+      .then((ok) => {
+        if (ok && img.isConnected) img.src = previewURL(path)
+        else img.replaceWith(document.createTextNode(img.alt || path))
+      })
+      .catch(() => img.replaceWith(document.createTextNode(img.alt || path)))
+  }
+}
+
 export function Markdown(props: { text: string }) {
+  const results = useContext(ImageResultsContext)
   let root!: HTMLDivElement
   let timer: ReturnType<typeof setTimeout> | undefined
   const html = createMemo(() => DOMPurify.sanitize(marked.parse(props.text, { gfm: true, async: false })))
   createEffect(() => {
     html()
+    localImages(
+      root,
+      [...results().values()].flatMap((result) => (result.path ? [result.path] : [])),
+    )
     clearTimeout(timer)
     timer = setTimeout(() => enhance(root), 350)
   })

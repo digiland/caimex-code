@@ -30,6 +30,7 @@ const PLACES: [RegExp, string][] = [
   [/\bon the Mac\b/g, "on this computer"],
   [/\bin Finder\b/g, `in ${FILES}`],
   [/\bMatch macOS\b/g, isWindows ? "Match Windows" : "Match system"],
+  [/\bthe Trash\b/g, isWindows ? "the Recycle Bin" : "the Trash"],
 ]
 export function local(text: string) {
   if (isMac) return text

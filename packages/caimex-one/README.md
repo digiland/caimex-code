@@ -20,7 +20,7 @@ they're with, the way a messaging app lists people.
 | Model accounts: Caimex, OpenAI (ChatGPT sign-in), xAI (SuperGrok), Anthropic, Google… | Library → Connections | service integrations |
 | Tools (MCP): browser, GitHub, Notion, Linear, Slack, Postgres, any server | Library → Connections | `mcp.servers` in the config, plus runtime add |
 | Skills, including ones it learned while working | Library → Skills | `save_skill` in caimex-work |
-| Memory: facts about you and its own notes, editable, off switch | Library → Memory | `src/memory.ts` in caimex-work |
+| Memory: facts about you and its own notes, editable, off switch. Learned automatically after each message (and methods after long tasks), shown under the reply with Undo | Library → Memory; under each reply | `src/memory.ts`, `src/learn.ts` in caimex-work |
 | Goal: keep working until something is done | `/goal …`, bar above the composer | the service's goal plugin (falls back to the app on 2.2.0) |
 | Designs: posters, slides, social posts, rendered live, PNG/PDF export | side panel → Made (⌘J) | `design-studio` skill, `preview://`, Electron printToPDF |
 | Image studio: create/edit, styles, 1/2/4, history | image button in a thread | `/api/experimental/generate/image` |

@@ -25,6 +25,8 @@ export function Thread(props: {
   onShowChanges: () => void
   onPreview: (path: string) => void
   onImages: () => void
+  // Open a picture in the image studio, to change it.
+  onEditImage?: (path: string) => void
   // Inside the Agents page: the page shows the agent and its header, and the agent is
   // fixed, so the thread's own header and role picker step aside.
   bare?: boolean
@@ -274,6 +276,9 @@ export function Thread(props: {
                 <p class="quiet-note">Showing the most recent part of a long thread.</p>
               </Show>
               <Transcript
+                onEditImage={props.onEditImage}
+                keepImagesIn={kind() === "chat" ? props.session.location.directory : undefined}
+                workRoot={ws.places()?.work}
                 sessionID={id()}
                 conversation={conversation()!}
                 busy={busy()}

@@ -14,13 +14,15 @@ import { Portal } from "solid-js/web"
 import type { Api, FileEntry } from "../api"
 import { Icon } from "../icons"
 import { Markdown } from "./markdown"
+import { previewURL } from "../preview"
 import { local } from "../keys"
 
 // What a thread has made: designs, images, documents. A chat's folder is its workbench,
 // and this is the view onto it — rendered, not listed — with the few things you do with
 // a finished piece: look at it properly, export it, ask for a change.
 
-export const previewURL = (path: string) => `preview://file${encodeURI(path)}`
+
+export { previewURL }
 
 const DESIGN = /\.(html?|svg)$/i
 const IMAGE = /\.(png|jpe?g|webp|gif)$/i

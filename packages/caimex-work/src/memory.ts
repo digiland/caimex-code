@@ -41,6 +41,25 @@ function save(store: Store, list: string[]) {
   writeFileSync(file(store), `# ${TITLES[store]}\n\n${list.map((entry) => `- ${entry}`).join("\n")}\n`)
 }
 
+// Facts the learner found (learn.ts): new lines added, changed ones replaced, nothing
+// past the store's limit. Returns the lines that went in.
+export function addEntries(store: Store, facts: ReadonlyArray<{ text: string; replaces?: string }>) {
+  const list = entries(store)
+  const added: string[] = []
+  for (const fact of facts) {
+    if (list.some((entry) => entry.toLowerCase() === fact.text.toLowerCase())) continue
+    const old = fact.replaces
+      ? list.findIndex((entry) => entry.toLowerCase() === fact.replaces!.toLowerCase())
+      : -1
+    const next = old === -1 ? [...list, fact.text] : list.map((entry, index) => (index === old ? fact.text : entry))
+    if (size(next) > LIMITS[store]) continue
+    list.splice(0, list.length, ...next)
+    added.push(fact.text)
+  }
+  if (added.length) save(store, list)
+  return added
+}
+
 const size = (list: string[]) => list.reduce((sum, entry) => sum + entry.length + 3, 0)
 
 function render(store: Store) {
@@ -58,6 +77,8 @@ function block() {
     "- `user`: lasting facts about the person: their name, role, preferences, how they like answers, what they are working toward.",
     "- `notes`: your own notes: their setup, tools, conventions, and corrections they have made to how you work.",
     "Save something when you learn it and it will still matter next time; not task progress, not things already in their files. When a store is full, merge or drop entries before adding.",
+    "What the person tells you about themselves and how they like things done is saved for you automatically after each message, and shows up here. Use `memory` yourself for what you find out while working (their setup, a convention, what fixed a problem) and to correct or remove an entry that is wrong. Don't save one-off instructions for this task only.",
+    "Don't announce what was saved; the app shows the person each thing learned, under your reply, with a way to undo it. Never claim to remember something that isn't in this memory.",
   ]
   if (user.length) lines.push("", "## About the person", ...user.map((entry) => `- ${entry}`))
   if (notes.length) lines.push("", "## Your notes", ...notes.map((entry) => `- ${entry}`))
@@ -65,6 +86,14 @@ function block() {
 }
 
 const NUDGE_AFTER = 8
+
+// Pictures made in a chat belong to the chat: in its folder they show up under Made and
+// in the image studio, and they last (the tool's default is a temp folder). Caimex One
+// shows each picture in the conversation by itself, so the reply needn't describe it.
+const IMAGES = [
+  "# Pictures",
+  "When you make or change a picture with experimental_image_generate, pass `path` as images/<a-short-name>.png in the working folder, so it is kept with the chat. The picture appears in the conversation on its own: don't paste its path or describe it at length, say in a line what you made.",
+].join("\n")
 
 export const memoryTool = {
   description:
@@ -128,6 +157,7 @@ export async function registerMemory(ctx: Plugin.Context) {
   if (typeof hook !== "function") return
   await hook.call(ctx.session, "context", (input) => {
     if (memoryOn()) input.system.push({ type: "text", text: block() })
+    input.system.push({ type: "text", text: IMAGES })
     // Count tool calls since the person last spoke.
     const lastUser = input.messages.findLastIndex((message) => message.role === "user")
     const calls = input.messages

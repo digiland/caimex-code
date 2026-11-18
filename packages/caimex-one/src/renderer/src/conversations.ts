@@ -61,6 +61,8 @@ export function createConversations(api: () => Api) {
   let sent = 0
   // Inbox items seen delivered, for a send whose reply arrives after its delivery.
   const delivered = new Set<string>()
+  // Queued notices by inbox id, until delivered (see "inbox.enqueued" below).
+  const notices = new Map<string, { text?: string; metadata?: unknown }>()
   const watchers = new Map<string, ReturnType<typeof setTimeout>>()
 
   async function load(sessionID: string, options: { force?: boolean; directory?: string } = {}) {
@@ -156,10 +158,37 @@ export function createConversations(api: () => Api) {
       const index = state[sessionID].pending.findIndex((item) => item.text === text)
       if (index !== -1) setState(sessionID, "pending", (pending) => pending.filter((_, i) => i !== index))
     }
+    // A notice the service queues for the thread (a finished image job): its words come
+    // with the queueing, and it joins the conversation when it is delivered. Without
+    // this an open thread never sees it, and the picture's card waits until a reload.
+    if (kind === "inbox.enqueued") {
+      const item = event.data.item as { type?: string; payload?: { text?: string; metadata?: unknown } } | undefined
+      if (item?.type === "synthetic" && item.payload) notices.set(event.data.inboxID as string, item.payload)
+      return
+    }
     // A held message has been read: it joins the conversation where the run now is.
     if (kind === "inbox.delivered") {
       const inboxID = event.data.inboxID as string
       delivered.add(inboxID)
+      const notice = notices.get(inboxID)
+      if (notice) {
+        notices.delete(inboxID)
+        setState(
+          sessionID,
+          "messages",
+          produce((messages) => {
+            if (messages.some((message) => message.id === inboxID)) return
+            messages.push({
+              type: "synthetic",
+              id: inboxID,
+              text: notice.text ?? "",
+              metadata: notice.metadata,
+              time: { created: event.created ?? Date.now() },
+            } as Message)
+          }),
+        )
+        return
+      }
       const item = state[sessionID].held.find((held) => held.id === inboxID)
       if (!item) return
       setState(
@@ -328,6 +357,15 @@ function reduce(messages: Message[], kind: string, data: DaemonEvent["data"]) {
     assistant()?.content.find((item): item is T => item.type === type && item.id === id)
 
   switch (kind) {
+    // A notice the service adds to the thread (a finished image job, a goal round).
+    // The event carries no message id; the job's, or the time, stands in until the
+    // thread is next loaded from the service.
+    case "synthetic": {
+      const id = `synthetic-${d.metadata?.jobID ?? at}`
+      if (messages.some((message) => message.id === id)) return
+      messages.push({ type: "synthetic", id, text: d.text, metadata: d.metadata, time: { created: at } } as Message)
+      return
+    }
     case "prompted": {
       if (messages.some((message) => message.id === d.messageID)) return
       messages.push({
