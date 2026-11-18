@@ -26,7 +26,16 @@ import type { Workspace } from "../workspace"
 // anything that belongs to the assistant itself (agents, memory, connections) is in the
 // Library, and this page points there rather than repeating it.
 
-type Section = "general" | "appearance" | "dictation" | "voice" | "tools" | "ratings" | "permissions" | "account" | "about"
+export type Section =
+  | "general"
+  | "appearance"
+  | "dictation"
+  | "voice"
+  | "tools"
+  | "ratings"
+  | "permissions"
+  | "account"
+  | "about"
 
 // Grouped so nine pages read as four small ones. The Library links below go to the
 // other panels, and say so.
@@ -126,10 +135,12 @@ const VOICES: { id: Prefs["voice"]; about: string }[] = [
 
 export function Settings(props: {
   ws: Workspace
+  // Which page to open on; the account chip asks for its own.
+  start?: Section
   onClose: () => void
   onLibrary: (tab: "agents" | "connections" | "memory") => void
 }) {
-  const [section, setSection] = createSignal<Section>("general")
+  const [section, setSection] = createSignal<Section>(props.start ?? "general")
   return (
     <div class="overlay" onMouseDown={props.onClose}>
       <div

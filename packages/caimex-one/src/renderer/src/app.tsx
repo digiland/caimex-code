@@ -5,7 +5,7 @@ import { AgentStage, nameOf } from "./components/agents-page"
 import { Composer } from "./components/composer"
 import { AccessPicker, ModelPicker } from "./components/pickers"
 import { Home } from "./components/home"
-import { Settings } from "./components/settings"
+import { Settings, type Section } from "./components/settings"
 import { SignInDialog, SignInScreen } from "./components/sign-in"
 import { prefs } from "./prefs"
 import { ImageStudio } from "./components/images"
@@ -107,6 +107,12 @@ function Shell(props: { api: Api; reconnect: () => void }) {
   const [panelOpen, setPanelOpen] = createSignal(remembered("one.panel", false))
   const [paletteOpen, setPaletteOpen] = createSignal(false)
   const [settingsOpen, setSettingsOpen] = createSignal(false)
+  // Settings can open on a page: the account chip asks for Account.
+  const [settingsStart, setSettingsStart] = createSignal<Section>()
+  const openSettings = (section?: Section) => {
+    setSettingsStart(section)
+    setSettingsOpen(true)
+  }
   const [deleting, setDeleting] = createSignal<Session>()
   const [shortcutsOpen, setShortcutsOpen] = createSignal(false)
   const [libraryOpen, setLibraryOpenSignal] = createSignal(false)
@@ -200,7 +206,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
       else if (key === "n") ws.select(NEW)
       else if (key === "b") setSidebarOpen(!sidebarOpen())
       else if (key === "j") setPanelOpen(!panelOpen())
-      else if (key === ",") setSettingsOpen(true)
+      else if (key === ",") openSettings()
       else if (key === "/") setShortcutsOpen(!shortcutsOpen())
       else if (key === "l") setLibraryOpen(!libraryOpen())
       else if (/^[1-9]$/.test(key) && !event.shiftKey && !event.altKey) {
@@ -225,7 +231,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
             theme={theme()}
             onTheme={setAppearance}
             onBrowse={setBrowse}
-            onSettings={() => setSettingsOpen(true)}
+            onSettings={openSettings}
             onPalette={() => setPaletteOpen(true)}
             onLibrary={() => setLibraryOpen(true)}
             onNewAgent={() => editAgent({})}
@@ -389,7 +395,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
         <Palette
           ws={ws}
           onClose={() => setPaletteOpen(false)}
-          onSettings={() => setSettingsOpen(true)}
+          onSettings={() => openSettings()}
           onTogglePanel={() => setPanelOpen(!panelOpen())}
           onShortcuts={() => setShortcutsOpen(true)}
           onLibrary={() => setLibraryOpen(true)}
@@ -398,6 +404,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
       <Show when={settingsOpen()}>
         <Settings
           ws={ws}
+          start={settingsStart()}
           onClose={() => setSettingsOpen(false)}
           onLibrary={(tab) => {
             setSettingsOpen(false)

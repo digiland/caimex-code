@@ -8,6 +8,7 @@ import { AgentList } from "./agents-page"
 import type { BrowseTab } from "./browse"
 import { CaimexMark } from "./sign-in"
 import { Menu } from "./menu"
+import type { Section } from "./settings"
 
 const DAY = 86_400_000
 
@@ -21,7 +22,7 @@ export function Sidebar(props: {
   theme: Theme
   onTheme: (theme: Theme) => void
   onBrowse: (tab: BrowseTab) => void
-  onSettings: () => void
+  onSettings: (section?: Section) => void
   onPalette: () => void
   onLibrary: () => void
   onNewAgent: () => void
@@ -281,14 +282,14 @@ export function Sidebar(props: {
       <div class="sidebar-foot">
         <button
           class="account-chip"
-          title={ws.signedIn() ? "Account and settings (⌘,)" : "Sign in to Caimex"}
-          onClick={() => (ws.signedIn() === false ? void ws.signIn() : props.onSettings())}
+          title={ws.signedIn() ? "Account settings (⌘,)" : "Sign in to Caimex"}
+          onClick={() => (ws.signedIn() === false ? void ws.signIn() : props.onSettings("account"))}
         >
           <span class="account-mark" classList={{ off: ws.signedIn() === false }}>
             <CaimexMark size={28} />
           </span>
           <span class="account-text">
-            <span class="account-name account-email">{(ws.signedIn() && ws.account()?.label) || "Caimex"}</span>
+            <span class="account-name truncate">Caimex</span>
             <span class="account-state">
               {ws.signedIn() ? "Signed in" : ws.signedIn() === false ? "Sign in" : "Checking…"}
             </span>
@@ -314,7 +315,7 @@ export function Sidebar(props: {
         >
           <Icon name={THEME_ICON[props.theme]} size={15} />
         </Menu>
-        <button class="foot-button icon" onClick={props.onSettings} title="Settings (⌘,)">
+        <button class="foot-button icon" onClick={() => props.onSettings()} title="Settings (⌘,)">
           <Icon name="gear" size={15} />
         </button>
       </div>
