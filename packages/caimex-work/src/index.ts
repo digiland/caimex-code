@@ -5,6 +5,7 @@ import { Plugin } from "@opencode/plugin"
 import { registerGuard } from "./guard"
 import { registerSwitches } from "./switches"
 import { registerUnattended } from "./unattended"
+import { registerLearning } from "./learn"
 import { registerMemory } from "./memory"
 import { learnedSkillsDir, registerTools } from "./tools"
 
@@ -267,6 +268,7 @@ export default Plugin.define({
     })
     await registerTools(ctx)
     await registerMemory(ctx)
+    await registerLearning(ctx)
     await registerGuard(ctx)
     await registerUnattended(ctx)
     // Last, so the catalogue sees every tool this plugin added.

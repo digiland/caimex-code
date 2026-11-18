@@ -20,7 +20,7 @@ they're with, the way a messaging app lists people.
 | Model accounts: Caimex, OpenAI (ChatGPT sign-in), xAI (SuperGrok), Anthropic, Google… | Library → Connections | service integrations |
 | Tools (MCP): browser, GitHub, Notion, Linear, Slack, Postgres, any server | Library → Connections | `mcp.servers` in the config, plus runtime add |
 | Skills, including ones it learned while working | Library → Skills | `save_skill` in caimex-work |
-| Memory: facts about you and its own notes, editable, off switch | Library → Memory | `src/memory.ts` in caimex-work |
+| Memory: facts about you and its own notes, editable, off switch. Learned automatically after each message (and methods after long tasks), shown under the reply with Undo | Library → Memory; under each reply | `src/memory.ts`, `src/learn.ts` in caimex-work |
 | Goal: keep working until something is done | `/goal …`, bar above the composer | the service's goal plugin (falls back to the app on 2.2.0) |
 | Designs: posters, slides, social posts, rendered live, PNG/PDF export | side panel → Made (⌘J) | `design-studio` skill, `preview://`, Electron printToPDF |
 | Image studio: create/edit, styles, 1/2/4, history | image button in a thread | `/api/experimental/generate/image` |
@@ -124,6 +124,31 @@ cd packages/cli && bun run script/build.ts --target=opencode-darwin-arm64 --outd
 cd ../caimex-one && bun run package:local   # unsigned, this Mac: dist/mac-arm64/Caimex One.app
 bun run package                             # both architectures, dmg + zip (build the x64 CLI too)
 ```
+
+Windows and Linux are packaged the same way. Building their CLI here installs every
+platform's native packages (~10 GB), so the easy route is a published release's CLI,
+downloaded and checked against its `SHA256SUMS`:
+
+```bash
+bun run stage --os=win --arch=x64 --cli-release=latest     # or --os=linux; or a tag: v2.2.0
+bun run build && bunx electron-builder --win --x64 --config electron-builder.config.ts --publish never
+# package:win / package:linux do the same from a local CLI build (dist-win-x64, dist-linux-x64)
+```
+
+| | Windows | Linux |
+|---|---|---|
+| Output | `caimex-one-win-x64.exe` (NSIS, per-user) and `.zip` | `caimex-one-linux-x86_64.AppImage` and `.deb` |
+| Daemon | `resources\caimex-cli.exe` | `resources/caimex-cli` |
+| Icon | made from `resources/icon.png` | `resources/icon.png`, also set on the window |
+| Signing | unsigned (SmartScreen warns once); `CSC_LINK` signs | none |
+
+The NSIS installer and the AppImage need x86 tools: on an Apple Silicon Mac, install
+Rosetta first, or build them on Windows/Linux (or CI). The `.zip` and `--dir` builds need
+nothing extra.
+
+On Windows and Linux the app has no menu bar (Electron's stock one would take Ctrl+Shift+R
+and Ctrl+W), shortcut labels read Ctrl/Alt/Shift/Enter (`src/renderer/src/keys.ts`), and
+Settings → Permissions, which is about macOS's privacy panes, is hidden.
 
 On first connect a packaged app adds its `Resources/caimex-work` to
 `~/.config/caimex/opencode.jsonc`, unless some copy of caimex-work is already listed.

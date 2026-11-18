@@ -1,6 +1,7 @@
 import { createSignal, Match, onCleanup, Show, Switch } from "solid-js"
 import { Icon } from "../icons"
 import type { Workspace } from "../workspace"
+import { local } from "../keys"
 
 // Signing in to Caimex. Two forms, one flow (workspace.signIn):
 // - "screen": the welcome shown over the whole window while signed out, until the
@@ -93,7 +94,7 @@ function Steps(props: { ws: Workspace; onConnections: () => void; screen: boolea
             </li>
             <li>
               <Icon name="shield" size={14} />
-              Your chats, files and agents stay on this Mac
+              {local("Your chats, files and agents stay on this Mac")}
             </li>
             <li>
               <Icon name="globe" size={14} />

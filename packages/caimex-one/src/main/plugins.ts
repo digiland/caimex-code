@@ -6,7 +6,7 @@ import { applyEdits, modify, parse, type ParseError } from "jsonc-parser"
 
 // The work roles (Researcher, Analyst, Writer, Ops) and the ready-made tasks behind "/"
 // are a service plugin, packages/caimex-work. A packaged app carries it in Resources and
-// tells the service where it is; a dev run expects it in the service's config already.
+// tells the service where it is; a dev run points it at the repo's.
 //
 // The v2 service has no route for this, so it goes in its global config. opencode.jsonc
 // is the file it reads as plain v2 (caimex.json is treated as a v1 config and loses the
@@ -17,8 +17,14 @@ import { applyEdits, modify, parse, type ParseError } from "jsonc-parser"
 const configDir = () => join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "caimex")
 const pluginFile = () => join(configDir(), "opencode.jsonc")
 
+// A packaged app's own copies; a dev run uses the repo's (packages/caimex-work, beside
+// this app), so memory, learning and the work roles are on from a source run too.
 const bundled = () =>
-  app.isPackaged ? [join(process.resourcesPath, "caimex-work"), join(process.resourcesPath, "caimex-voice")] : []
+  app.isPackaged
+    ? [join(process.resourcesPath, "caimex-work"), join(process.resourcesPath, "caimex-voice")]
+    : ["caimex-work", "caimex-voice"]
+        .map((name) => join(app.getAppPath(), "..", name))
+        .filter((path) => existsSync(join(path, "server.ts")))
 
 // Every copy of a plugin registers the same roles, so one that is already configured,
 // from the repo or from another app's bundle, is left to do the job.

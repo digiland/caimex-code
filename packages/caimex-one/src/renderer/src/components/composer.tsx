@@ -3,6 +3,7 @@ import type { Attachment } from "../conversations"
 import { prefs } from "../prefs"
 import { Icon } from "../icons"
 import { chime, Dictation, micDenied } from "../dictation"
+import { keys } from "../keys"
 
 export type Suggestion = { label: string; detail?: string; insert: string }
 export type Suggest = (kind: "mention" | "command", query: string) => Promise<Suggestion[]>
@@ -218,11 +219,11 @@ export function Composer(props: {
     if (value.trim()) {
       store(STASH, [...list, value].slice(-10))
       put("")
-      say(`Set aside. ⌘S in an empty box brings it back${list.length ? ` (${list.length + 1} waiting)` : ""}.`)
+      say(`Set aside. ${keys("⌘S")} in an empty box brings it back${list.length ? ` (${list.length + 1} waiting)` : ""}.`)
       return
     }
     const last = list.at(-1)
-    if (!last) return say("Nothing set aside. ⌘S with text in the box keeps it for later.")
+    if (!last) return say(keys("Nothing set aside. ⌘S with text in the box keeps it for later."))
     store(STASH, list.slice(0, -1))
     put(last)
     say(list.length > 1 ? `Brought back. ${list.length - 1} more set aside.` : "Brought back.")
@@ -454,7 +455,7 @@ export function Composer(props: {
           title={
             dictating() === "listening"
               ? "Listening. Release, or tap again, to finish (Esc to cancel)"
-              : "Dictate: hold and talk, or tap to start and stop (⌥Space)"
+              : keys("Dictate: hold and talk, or tap to start and stop (⌥Space)")
           }
           aria-pressed={dictating() !== "off"}
           style={{ "--level": String(micLevel()) }}
@@ -506,7 +507,7 @@ export function Composer(props: {
         <button
           class="round send"
           data-ui="send"
-          title={props.busy ? "Return: read at the next step. ⌘Return: hold until it has finished" : "Send (Return)"}
+          title={keys(props.busy ? "Return: read at the next step. ⌘Return: hold until it has finished" : "Send (Return)")}
           disabled={!text().trim() && files().length === 0}
           onClick={() => send()}
         >

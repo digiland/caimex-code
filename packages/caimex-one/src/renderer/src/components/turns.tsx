@@ -1,4 +1,5 @@
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js"
+import { keys } from "../keys"
 
 // The turn rail: one short mark per thing you said, down the right edge of a long
 // thread, the one you are reading darker. Hovering opens the list in words; a click
@@ -60,7 +61,7 @@ export function TurnRail(props: { turns: Turn[]; scroller: () => HTMLElement | u
     })
     const onScroll = () => locate()
     const onKey = (event: KeyboardEvent) => {
-      if (!event.metaKey || !event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return
+      if (!(event.metaKey || event.ctrlKey) || !event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return
       if (!props.turns.length) return
       event.preventDefault()
       step(event.key === "ArrowUp" ? -1 : 1)
@@ -99,7 +100,7 @@ export function TurnRail(props: { turns: Turn[]; scroller: () => HTMLElement | u
                 </button>
               )}
             </For>
-            <span class="turn-hint">⌥⌘↑ ⌥⌘↓ to step through</span>
+            <span class="turn-hint">{keys("⌥⌘↑ ⌥⌘↓")} to step through</span>
           </div>
         </Show>
       </nav>

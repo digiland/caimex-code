@@ -141,6 +141,9 @@ const CatalogModel = Schema.Struct({
   supports_tools: nullish(Schema.Boolean),
   // The gateway's own signal: "tools" is listed for models that take tool calls.
   capability_tags: nullish(Schema.Array(Schema.String)),
+  // Image models list "image-generate" / "image-edit" here. Read loosely: chat models
+  // may send another shape, and one odd field must not drop the whole catalog.
+  capabilities: Schema.optional(Schema.Unknown),
 })
 const CatalogResponse = Schema.Struct({ data: nullish(Schema.Array(CatalogModel)) })
 
@@ -290,11 +293,18 @@ export const CaimexPlugin = define<HttpClient.HttpClient | Bus.Service | Scope.S
               cache: { read: Money.USDPerMillionTokens.zero, write: Money.USDPerMillionTokens.zero },
             },
           ]
+          // A model the gateway says can edit takes the picture it changes, even when its
+          // listed input is text alone (Flux), so the image tool can hand it one.
+          const input = modalities(model.input_modalities ?? model.modalities, "text")
+          const edits = Array.isArray(model.capabilities) && model.capabilities.includes("image-edit")
           draft.capabilities = {
             tools: false,
-            input: modalities(model.input_modalities ?? model.modalities, "text"),
+            input: edits && !input.includes("image") ? [...input, "image"] : input,
             output: ["image"],
           }
+          // Flux is the default picture model. The image tool takes the newest model
+          // first and gateway models carry no release date, so it is marked newest.
+          draft.time = { released: model.id.startsWith(DEFAULT_IMAGE_MODEL) ? 1 : 0 }
           draft.enabled = true
           draft.status = "active"
         })
@@ -358,6 +368,9 @@ export const CaimexPlugin = define<HttpClient.HttpClient | Bus.Service | Scope.S
 
 // Shared by every location's copy of the plugin in this process (see `models` above).
 let sharedCatalog: readonly (typeof CatalogModel.Type)[] | undefined
+// Caimex: the picture model the image tool and the studio use unless one is asked for.
+export const DEFAULT_IMAGE_MODEL = "flux-3-image-klein"
+
 // Caimex: the image models, shared the same way.
 let sharedImages: readonly (typeof CatalogModel.Type)[] | undefined
 

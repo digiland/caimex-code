@@ -13,6 +13,9 @@ export type Prefs = {
   defaultAccess: Access
   // Show the model's thinking in the transcript.
   showThinking: boolean
+  // What the sidebar calls you beside the sign-in. The Caimex key carries no name, so
+  // this is the person's own.
+  accountName: string
   // How much of the work a finished reply keeps on show: every step, only steps that
   // failed, or just the answer. While it works the steps show either way, except with
   // "answer", where one line says what it is doing.
@@ -28,6 +31,7 @@ const DEFAULTS: Prefs = {
   defaultRole: "build",
   defaultAccess: "standard",
   showThinking: true,
+  accountName: "",
   steps: "all",
   voice: "coral",
   zoom: 1,

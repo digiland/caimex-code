@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, watch, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { createHash } from "node:crypto"
-import { BrowserWindow, ipcMain, net, protocol } from "electron"
+import { BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, net, protocol, shell } from "electron"
 
 // What the app does with the files a thread makes: shows them (designs, images,
 // documents) in a sandboxed preview, saves generated images beside the work, exports
@@ -15,6 +15,16 @@ export const PREVIEW = "preview"
 // Only folders a thread works in are ever served, and only once the window has asked
 // for that folder; anything else is a 404.
 const allowed = new Set<string>()
+
+type GatewayImageModel = {
+  id: string
+  owned_by?: string
+  featured?: boolean
+  pricing?: { image_per_unit?: string }
+  capabilities?: string[]
+}
+export type ImageCatalogEntry = { id: string; maker?: string; perImage?: number; edits: boolean; featured: boolean }
+let catalog: { at: number; list: ImageCatalogEntry[] } | undefined
 const inside = (path: string, root: string) => {
   const rel = relative(root, path)
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))
@@ -242,6 +252,85 @@ export function registerStudio() {
     return { data: readFileSync(path).toString("base64"), mime, name: basename(path) }
   })
 
+  // What the gateway says about its image models: who makes each one, what a picture
+  // costs and whether it can change an existing one. The service lists the models but
+  // keeps only per-token prices, so the studio asks the gateway's public list (no key
+  // needed) for the rest. Kept for ten minutes; an unreachable gateway gives none.
+  ipcMain.handle("studio:imageCatalog", async () => {
+    if (catalog && Date.now() - catalog.at < 10 * 60_000) return catalog.list
+    const base = (process.env.CAIMEX_API_BASE_URL ?? "https://api.caimex.ai/v1").replace(/\/+$/, "")
+    try {
+      const response = await net.fetch(`${base}/models?kind=image`, {
+        headers: { accept: "application/json", "user-agent": "caimex-code" },
+      })
+      if (!response.ok) return catalog?.list ?? []
+      const body = (await response.json()) as { data?: GatewayImageModel[] }
+      const list = (body.data ?? []).map((model) => ({
+        id: model.id,
+        maker: model.owned_by,
+        perImage: Number(model.pricing?.image_per_unit) || undefined,
+        edits: !!model.capabilities?.includes("image-edit"),
+        featured: !!model.featured,
+      }))
+      catalog = { at: Date.now(), list }
+      return list
+    } catch {
+      return catalog?.list ?? []
+    }
+  })
+
+  // A picture the assistant made in a chat may be saved outside the chat's folder (the
+  // service's temp folder): the preview may show that one file, and nothing beside it.
+  ipcMain.handle("studio:allowImage", (_event, path: unknown) => {
+    if (typeof path !== "string" || !isAbsolute(path) || !/\.(png|jpe?g|webp|gif)$/i.test(path)) return false
+    if (!existsSync(path)) return false
+    allowed.add(resolve(path))
+    return true
+  })
+
+  // A chat's pictures belong in its folder (images/), where Made, Artifacts and the
+  // studio find them; the service's image tool saves to a temp folder unless told
+  // otherwise. Copies one in once (a second call finds it there) and returns where it is.
+  ipcMain.handle("studio:keepImage", (_event, input: unknown) => {
+    const { directory, path } = (input ?? {}) as { directory?: unknown; path?: unknown }
+    if (typeof directory !== "string" || !isAbsolute(directory) || !existsSync(directory)) throw new Error("No folder")
+    if (typeof path !== "string" || !isAbsolute(path) || !/\.(png|jpe?g|webp|gif)$/i.test(path) || !existsSync(path))
+      throw new Error("No picture")
+    allowed.add(resolve(directory))
+    if (inside(resolve(path), resolve(directory))) return path
+    const folder = join(directory, "images")
+    mkdirSync(folder, { recursive: true })
+    const kept = join(folder, basename(path))
+    if (!existsSync(kept)) copyFileSync(path, kept)
+    return kept
+  })
+
+  // One picture from a thread's folder: onto the clipboard, saved elsewhere, or to the Trash.
+  const picture = (path: unknown) => {
+    if (typeof path !== "string" || !servable(path) || !existsSync(path)) throw new Error("Not available")
+    if (!/\.(png|jpe?g|webp|gif)$/i.test(path)) throw new Error("Not an image")
+    return path
+  }
+  // Always as PNG, which every app pastes; a JPEG or WebP is converted on the way.
+  ipcMain.handle("studio:copyImage", async (_event, path: unknown) => {
+    const image = nativeImage.createFromPath(picture(path))
+    if (image.isEmpty()) throw new Error("That image can't be copied")
+    const png = new Blob([new Uint8Array(image.toPNG())], { type: "image/png" })
+    await clipboard.write([new ClipboardItem({ "image/png": png })])
+  })
+  ipcMain.handle("studio:saveImageAs", async (event, path: unknown) => {
+    const source = picture(path)
+    const window = BrowserWindow.fromWebContents(event.sender)
+    const options = { defaultPath: join(homedir(), "Downloads", basename(source)) }
+    const choice = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options)
+    if (choice.canceled || !choice.filePath) return undefined
+    copyFileSync(source, choice.filePath)
+    return choice.filePath
+  })
+  ipcMain.handle("studio:trashImage", async (_event, path: unknown) => {
+    await shell.trashItem(picture(path))
+  })
+
   // A design to PNG or PDF, rendered off-screen at its own size.
   ipcMain.handle("studio:export", async (_event, input: unknown) => {
     const { path, format, width, height } = (input ?? {}) as {
@@ -311,6 +400,30 @@ export function registerStudio() {
       .filter(Boolean)
     mkdirSync(memoryDir(), { recursive: true })
     writeFileSync(join(memoryDir(), `${store}.md`), `# ${title}\n\n${clean.map((entry) => `- ${entry}`).join("\n")}\n`)
+  })
+  // The work plugin's journal of what it learned on its own (caimex-work/src/learn.ts).
+  ipcMain.handle("memory:learned", (_event, sessionID: unknown) => {
+    const file = join(memoryDir(), "learned.jsonl")
+    if (typeof sessionID !== "string" || !existsSync(file)) return []
+    return readFileSync(file, "utf8")
+      .split("\n")
+      .flatMap((line) => {
+        try {
+          const entry = JSON.parse(line) as { sessionID?: string }
+          return entry.sessionID === sessionID ? [entry] : []
+        } catch {
+          return []
+        }
+      })
+  })
+  // Memory changes from anywhere (the plugin, the person, another window) reach every open view.
+  mkdirSync(memoryDir(), { recursive: true })
+  let changed: ReturnType<typeof setTimeout> | undefined
+  watch(memoryDir(), () => {
+    clearTimeout(changed)
+    changed = setTimeout(() => {
+      for (const window of BrowserWindow.getAllWindows()) window.webContents.send("memory:changed")
+    }, 150)
   })
   ipcMain.handle("memory:switch", (_event, on: unknown) => {
     mkdirSync(memoryDir(), { recursive: true })

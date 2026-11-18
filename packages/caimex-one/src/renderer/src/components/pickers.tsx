@@ -7,6 +7,7 @@ import { contextLabel } from "../models"
 import { pickableRoles, roleHint, roleLabel } from "../threads"
 import type { Workspace } from "../workspace"
 import { Menu, type MenuItem } from "./menu"
+import { keys } from "../keys"
 
 const PROVIDERS: Record<string, string> = { caimex: "Caimex", anthropic: "Anthropic", openai: "OpenAI" }
 
@@ -21,7 +22,7 @@ export function RolePicker(props: { ws: Workspace; value: string | undefined; on
     })),
   )
   return (
-    <Menu items={items()} onPick={props.onPick} side="up" title="Who does the work (⌘⇧R)" hook="role">
+    <Menu items={items()} onPick={props.onPick} side="up" title={keys("Who does the work (⌘⇧R)")} hook="role">
       <Icon name="person" size={14} />
       <span class="truncate">{roleLabel(props.value)}</span>
       <Icon name="chevron" size={11} class="caret" />
@@ -49,7 +50,7 @@ export function ModelPicker(props: { ws: Workspace; value: ModelRef | undefined;
       hook="model"
       searchable
       placeholder="Find a model"
-      title="Model (⌘⇧M)"
+      title={keys("Model (⌘⇧M)")}
       onPick={(id) => {
         const slash = id.indexOf("/")
         props.onPick({ providerID: id.slice(0, slash), id: id.slice(slash + 1) })
@@ -71,7 +72,7 @@ export function AccessPicker(props: { ws: Workspace; value: Access; onPick: (acc
     <Menu
       items={items()}
       side="up"
-      title="What it may do without asking (⌘⇧A)"
+      title={keys("What it may do without asking (⌘⇧A)")}
       hook="access"
       onPick={(id) => {
         const access = id as Access

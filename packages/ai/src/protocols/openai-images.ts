@@ -269,8 +269,12 @@ const fromRequest = Effect.fn("OpenAIImages.fromRequest")(function* (
       { overlay: fields, reserved: RESERVED_FORM_FIELDS },
     )
     const uploads = yield* Effect.forEach(images, (image) => MediaInput.inlineBytes(route.id, image))
+    // Caimex: one image goes as `image`, several as `image[]`. OpenAI takes either; the
+    // Caimex gateway reads only `image` and answers `image[]` alone with "At least one
+    // image is required", so editing one picture failed there.
+    const field = uploads.length === 1 ? "image" : "image[]"
     uploads.forEach((data, index) =>
-      form.append("image[]", MediaInput.blob(data, images[index].mediaType), `image-${index}`),
+      form.append(field, MediaInput.blob(data, images[index].mediaType), `image-${index}`),
     )
     if (mask !== undefined)
       form.append("mask", MediaInput.blob(yield* MediaInput.inlineBytes(route.id, mask), mask.mediaType), "mask")

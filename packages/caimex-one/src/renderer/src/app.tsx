@@ -5,7 +5,7 @@ import { AgentStage, nameOf } from "./components/agents-page"
 import { Composer } from "./components/composer"
 import { AccessPicker, ModelPicker } from "./components/pickers"
 import { Home } from "./components/home"
-import { Settings } from "./components/settings"
+import { Settings, type Section } from "./components/settings"
 import { SignInDialog, SignInScreen } from "./components/sign-in"
 import { prefs } from "./prefs"
 import { ImageStudio } from "./components/images"
@@ -20,6 +20,7 @@ import { Icon } from "./icons"
 import { roleLabel } from "./threads"
 import { chooseAppearance } from "./themes"
 import { createWorkspace, NEW, type Workspace } from "./workspace"
+import { keys } from "./keys"
 
 const SHORTCUTS: [string, string][] = [
   ["⌘N", "New chat, or new code thread in Code"],
@@ -107,6 +108,12 @@ function Shell(props: { api: Api; reconnect: () => void }) {
   const [panelOpen, setPanelOpen] = createSignal(remembered("one.panel", false))
   const [paletteOpen, setPaletteOpen] = createSignal(false)
   const [settingsOpen, setSettingsOpen] = createSignal(false)
+  // Settings can open on a page: the account chip asks for Account.
+  const [settingsStart, setSettingsStart] = createSignal<Section>()
+  const openSettings = (section?: Section) => {
+    setSettingsStart(section)
+    setSettingsOpen(true)
+  }
   const [deleting, setDeleting] = createSignal<Session>()
   const [shortcutsOpen, setShortcutsOpen] = createSignal(false)
   const [libraryOpen, setLibraryOpenSignal] = createSignal(false)
@@ -200,7 +207,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
       else if (key === "n") ws.select(NEW)
       else if (key === "b") setSidebarOpen(!sidebarOpen())
       else if (key === "j") setPanelOpen(!panelOpen())
-      else if (key === ",") setSettingsOpen(true)
+      else if (key === ",") openSettings()
       else if (key === "/") setShortcutsOpen(!shortcutsOpen())
       else if (key === "l") setLibraryOpen(!libraryOpen())
       else if (/^[1-9]$/.test(key) && !event.shiftKey && !event.altKey) {
@@ -225,7 +232,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
             theme={theme()}
             onTheme={setAppearance}
             onBrowse={setBrowse}
-            onSettings={() => setSettingsOpen(true)}
+            onSettings={openSettings}
             onPalette={() => setPaletteOpen(true)}
             onLibrary={(tab) => setLibraryOpen(true, tab)}
             onNewAgent={() => editAgent({})}
@@ -243,7 +250,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
                     <>
                       <header class="thread-head drag" data-ui="thread-header">
                         <Show when={!sidebarOpen()}>
-                          <button class="ghost nodrag" title="Show threads (⌘B)" onClick={() => setSidebarOpen(true)}>
+                          <button class="ghost nodrag" title={keys("Show threads (⌘B)")} onClick={() => setSidebarOpen(true)}>
                             <Icon name="sidebar" />
                           </button>
                         </Show>
@@ -266,6 +273,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
                       onShowChanges={() => setPanelOpen(true)}
                       onPreview={preview}
                       onImages={() => void openStudio()}
+                      onEditImage={(path) => void openStudio(path)}
                       sidebarOpen={sidebarOpen()}
                       onToggleSidebar={() => setSidebarOpen(true)}
                     />
@@ -319,6 +327,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
                     onShowChanges={() => setPanelOpen(true)}
                     onPreview={preview}
                     onImages={() => void openStudio()}
+                    onEditImage={(path) => void openStudio(path)}
                     sidebarOpen={sidebarOpen()}
                     onToggleSidebar={() => setSidebarOpen(true)}
                   />
@@ -347,6 +356,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
                   onShowChanges={() => {}}
                   onPreview={preview}
                   onImages={() => void openStudio()}
+                  onEditImage={(path) => void openStudio(path)}
                   sidebarOpen
                   onToggleSidebar={() => {}}
                 />
@@ -389,7 +399,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
         <Palette
           ws={ws}
           onClose={() => setPaletteOpen(false)}
-          onSettings={() => setSettingsOpen(true)}
+          onSettings={() => openSettings()}
           onTogglePanel={() => setPanelOpen(!panelOpen())}
           onShortcuts={() => setShortcutsOpen(true)}
           onLibrary={() => setLibraryOpen(true)}
@@ -398,6 +408,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
       <Show when={settingsOpen()}>
         <Settings
           ws={ws}
+          start={settingsStart()}
           onClose={() => setSettingsOpen(false)}
           onLibrary={(tab) => {
             setSettingsOpen(false)
@@ -415,6 +426,16 @@ function Shell(props: { api: Api; reconnect: () => void }) {
             api={props.api}
             directory={open().directory}
             start={open().start}
+            signedIn={ws.signedIn}
+            version={ws.version}
+            onSignIn={() => {
+              setStudio(undefined)
+              void ws.signIn()
+            }}
+            onUse={(path) => {
+              const id = ws.current()?.id
+              if (id) ws.seedComposer(id, `${path} `, true)
+            }}
             onClose={() => {
               setStudio(undefined)
               // What was made shows up under Made.
@@ -450,11 +471,11 @@ function Shell(props: { api: Api; reconnect: () => void }) {
             <h2>Keyboard shortcuts</h2>
             <dl>
               <For each={SHORTCUTS}>
-                {([keys, what]) => (
+                {([combo, what]) => (
                   <>
-                    <dt>{what}</dt>
+                    <dt>{keys(what)}</dt>
                     <dd>
-                      <kbd>{keys}</kbd>
+                      <kbd>{keys(combo)}</kbd>
                     </dd>
                   </>
                 )}

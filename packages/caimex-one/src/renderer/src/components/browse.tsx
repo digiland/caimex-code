@@ -4,6 +4,7 @@ import { folderName, relativeTime, tidyPath } from "../format"
 import { Icon } from "../icons"
 import type { Workspace } from "../workspace"
 import { kindOf, previewURL, walk } from "./made"
+import { local } from "../keys"
 
 export type BrowseTab = "artifacts" | "projects"
 
@@ -194,7 +195,7 @@ function Projects(props: { ws: Workspace; onOpen: (session: Session, path?: stri
                 <span class="count">{folder.count}</span>
                 <span class="folder-age">{relativeTime(folder.updated)}</span>
               </button>
-              <button class="ghost" title="Show in Finder" onClick={() => void window.caimex.reveal(folder.directory)}>
+              <button class="ghost" title={local("Show in Finder")} onClick={() => void window.caimex.reveal(folder.directory)}>
                 <Icon name="expand" size={13} />
               </button>
             </div>

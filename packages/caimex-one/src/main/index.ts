@@ -6,6 +6,7 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  Menu,
   nativeImage,
   nativeTheme,
   net,
@@ -31,6 +32,19 @@ import { registerPermissions } from "./permissions"
 app.setName(app.isPackaged ? "Caimex One" : "Caimex One Dev")
 
 if (!app.requestSingleInstanceLock()) app.quit()
+
+// Windows ties notifications (and taskbar grouping) to an app user model id; without one
+// they come from "electron.app.Caimex One". It must match the installer's appId.
+if (process.platform === "win32") app.setAppUserModelId(app.isPackaged ? "zw.co.econetai.caimex.one" : process.execPath)
+
+// The app icon for a window's title bar and taskbar on Linux, which take it from the
+// window rather than from the package. Windows and macOS take it from the executable.
+function windowIcon() {
+  if (process.platform !== "linux") return undefined
+  const file = app.isPackaged ? join(process.resourcesPath, "icon.png") : join(app.getAppPath(), "resources", "icon.png")
+  const icon = nativeImage.createFromPath(file)
+  return icon.isEmpty() ? undefined : icon
+}
 
 // Packaged builds serve the UI from oc://renderer rather than file://: the daemon's CORS
 // allows that origin and not file://.
@@ -103,7 +117,7 @@ function createWindow() {
     backgroundColor: ground(),
     ...(process.platform === "darwin"
       ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 17 } }
-      : {}),
+      : { icon: windowIcon() }),
     webPreferences: {
       preload: join(import.meta.dirname, "../preload/index.js"),
       contextIsolation: true,
@@ -158,6 +172,12 @@ registerThemes({
   onAppearance: (appearance) => {
     forced = appearance
     applyTheme(savedTheme())
+  // Windows and Linux would otherwise get Electron's stock File/Edit/View menu bar, whose
+  // accelerators take keys the app uses: Ctrl+Shift+R (force reload) is the role picker
+  // here, Ctrl+R and Ctrl+W would reload or close the window. Text editing keys work
+  // without a menu on both. macOS keeps the default app menu: it is where its Cut, Copy,
+  // Paste and Quit live.
+  if (process.platform !== "darwin") Menu.setApplicationMenu(null)
   },
 })
 ipcMain.handle("dialog:folder", async () => {

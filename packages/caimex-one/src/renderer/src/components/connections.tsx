@@ -2,6 +2,7 @@ import { createMemo, createResource, createSignal, For, Show } from "solid-js"
 import type { Api, Integration, SignInAttempt } from "../api"
 import { matches } from "../format"
 import { Icon } from "../icons"
+import { local } from "../keys"
 
 // Everything the assistant can reach. Model accounts are the service's own integrations,
 // connected natively: a subscription sign-in where the provider offers one (ChatGPT,
@@ -304,7 +305,7 @@ function Tools(props: { api: Api; directory: string | undefined }) {
         <h3>Tools</h3>
         <p class="lib-hint">
           Extra abilities for the assistant. Web search and reading pages are built in. Tokens are kept in your Caimex
-          config on this Mac.
+          config on {local("this Mac")}.
         </p>
         <div class="tool-grid">
           <For each={TOOLS}>

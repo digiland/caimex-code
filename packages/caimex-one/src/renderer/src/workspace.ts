@@ -24,6 +24,7 @@ import { firstLine, folderName } from "./format"
 import { continuePrompt, GOAL_ROUNDS, goalPrompt, parseGoalCommand, verdict, withoutMarkers, type Goal } from "./goals"
 import { isChatModel } from "./models"
 import { DEFAULT_ROLE, kindOf, untitled, type Kind } from "./threads"
+import { local } from "./keys"
 
 export const NEW = "new"
 export type View = Kind | "agents"
@@ -916,7 +917,9 @@ export function createWorkspace(api: () => Api, reconnect: () => void) {
       if (!ids.length) return say("This sign-in comes from an environment variable; remove it to sign out.")
       setConfirming({
         title: "Sign out of Caimex?",
-        body: "Caimex models, web search and voice stop until you sign in again. This also signs out the caimex command line. Your chats and files stay on this Mac.",
+        body: local(
+          "Caimex models, web search and voice stop until you sign in again. This also signs out the caimex command line. Your chats and files stay on this Mac.",
+        ),
         action: "Sign out",
         danger: true,
         run: () =>
