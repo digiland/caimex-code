@@ -2,6 +2,7 @@ import { createMemo, createResource, createSignal, For, Show } from "solid-js"
 import type { Rating, ToolEntry } from "../api"
 import { matches, relativeTime } from "../format"
 import { Icon } from "../icons"
+import { local } from "../keys"
 
 // Settings → Tools: every tool the assistant can use, each with a switch. A tool that
 // is off is gone from what the model sees in every thread, whatever its access level.
@@ -124,7 +125,7 @@ export function RatingsSettingsPage() {
   return (
     <>
       <p class="pref-intro">
-        The replies you marked good or bad, with what you said about them. They stay on this Mac; nothing is sent
+        The replies you marked good or bad, with what you said about them. They stay on {local("this Mac")}; nothing is sent
         anywhere.
       </p>
       <div class="history-tools">

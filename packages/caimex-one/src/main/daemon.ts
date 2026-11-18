@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process"
 import { existsSync } from "node:fs"
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { delimiter, join } from "node:path"
 import { promisify } from "node:util"
 import { app } from "electron"
 
@@ -13,11 +13,29 @@ export type Connection = { ok: true; url: string; username: string; password: st
 // its own copy, built from the same release (see electron-builder.config.ts); a dev run
 // uses the installed CLI. Either way `service start` reaches the one background daemon,
 // so the app, the CLI and Caimex Desktop share its sessions.
+const EXE = process.platform === "win32" ? ".exe" : ""
+
+// Where `caimex` is on the PATH (an npm install puts it there), or undefined.
+function onPath() {
+  const dirs = (process.env.PATH ?? "").split(delimiter).filter(Boolean)
+  // npm's Windows shims are .cmd files, which execFile can't run; the real binary sits
+  // beside them in node_modules (npm/caimex/install.mjs puts it at bin/caimex.exe).
+  const names = process.platform === "win32" ? ["caimex.exe"] : ["caimex"]
+  for (const dir of dirs) for (const name of names) if (existsSync(join(dir, name))) return join(dir, name)
+  if (process.platform === "win32" && process.env.APPDATA) {
+    const npm = join(process.env.APPDATA, "npm", "node_modules", "caimex", "bin", "caimex.exe")
+    if (existsSync(npm)) return npm
+  }
+  return undefined
+}
+
 function binary() {
   const override = process.env.CAIMEX_CLI_PATH
   if (override) return override
-  if (app.isPackaged) return join(process.resourcesPath, "caimex-cli")
-  return join(homedir(), ".local", "bin", "caimex")
+  if (app.isPackaged) return join(process.resourcesPath, `caimex-cli${EXE}`)
+  // install.sh puts it in ~/.local/bin on every platform; npm puts it on the PATH.
+  const local = join(homedir(), ".local", "bin", `caimex${EXE}`)
+  return existsSync(local) ? local : (onPath() ?? local)
 }
 
 async function run(path: string, args: string[]) {

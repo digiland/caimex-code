@@ -5,6 +5,7 @@ import { Icon } from "../icons"
 import type { Workspace } from "../workspace"
 import { Made } from "./made"
 import { TerminalView } from "./terminal"
+import { keys, local } from "../keys"
 
 type Tab = "made" | "changes" | "files" | "side" | "terminal"
 
@@ -123,12 +124,12 @@ export function Panel(props: {
         <span class="spacer" />
         <button
           class="ghost nodrag"
-          title="Show folder in Finder"
+          title={local("Show folder in Finder")}
           onClick={() => void window.caimex.reveal(directory())}
         >
           <Icon name="folder" size={15} />
         </button>
-        <button class="ghost nodrag" title="Close (⌘J)" onClick={props.onClose}>
+        <button class="ghost nodrag" title={keys("Close (⌘J)")} onClick={props.onClose}>
           <Icon name="close" size={14} />
         </button>
       </header>

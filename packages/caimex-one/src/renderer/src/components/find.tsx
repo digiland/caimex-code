@@ -1,5 +1,6 @@
 import { createEffect, createSignal, on, onCleanup, onMount } from "solid-js"
 import { Icon } from "../icons"
+import { keys } from "../keys"
 
 // Find in a thread (⌘F). Matches are painted with the CSS Custom Highlight API, so the
 // transcript's own DOM is never touched and a reply that is still streaming keeps
@@ -108,7 +109,7 @@ export function FindBar(props: {
       <span class="find-count">
         {query().trim().length < 2 ? "" : ranges().length ? `${at() + 1} of ${ranges().length}` : "No matches"}
       </span>
-      <button class="ghost" title="Previous (⇧Return)" disabled={!ranges().length} onClick={() => show(at() - 1)}>
+      <button class="ghost" title={keys("Previous (⇧Return)")} disabled={!ranges().length} onClick={() => show(at() - 1)}>
         <Icon name="up" size={13} />
       </button>
       <button class="ghost" title="Next (Return)" disabled={!ranges().length} onClick={() => show(at() + 1)}>

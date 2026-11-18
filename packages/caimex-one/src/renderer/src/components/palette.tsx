@@ -4,6 +4,7 @@ import { Icon, type IconName } from "../icons"
 import { pickableRoles, roleLabel } from "../threads"
 import { chooseAppearance } from "../themes"
 import { NEW, type Workspace } from "../workspace"
+import { local } from "../keys"
 
 type Entry = {
   id: string
@@ -44,7 +45,7 @@ export function Palette(props: {
     for (const [theme, label, icon] of [
       ["light", "Use light appearance", "sun"],
       ["dark", "Use dark appearance", "moon"],
-      ["system", "Match macOS appearance", "monitor"],
+      ["system", local("Match macOS appearance"), "monitor"],
     ] as const)
       list.push({
         id: `theme:${theme}`,

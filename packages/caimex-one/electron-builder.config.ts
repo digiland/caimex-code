@@ -1,12 +1,15 @@
-// Packaging for Caimex One (macOS). Run `bun run stage` first: it puts the daemon and
-// the bundled plugins in resources/ (see scripts/stage.ts).
+// Packaging for Caimex One on macOS, Windows and Linux. Run `bun run stage --os=<os>`
+// first: it puts that platform's daemon and the bundled plugins in resources/ (see
+// scripts/stage.ts).
 //
-// Signing follows the environment, so the same config serves a release and a local try:
+// macOS signing follows the environment, so the same config serves a release and a local try:
 //   CSC_LINK + CSC_KEY_PASSWORD        a Developer ID certificate (base64 .p12): signed,
 //                                      hardened runtime
 //   APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID
 //                                      also notarized, so it opens on any Mac
 //   neither                            unsigned, for this Mac only
+// Windows builds are unsigned for now (SmartScreen warns on first run); give CSC_LINK a
+// Windows code-signing certificate to sign them. Linux packages aren't signed.
 import { stat } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -36,19 +39,19 @@ function macSignOptions(options: CustomMacSignOptions): CustomMacSignOptions {
 const config: Configuration = {
   appId: "zw.co.econetai.caimex.one",
   productName: "Caimex One",
-  artifactName: "caimex-one-mac-${arch}.${ext}",
+  // caimex-one-mac-arm64.dmg, caimex-one-win-x64.exe, caimex-one-linux-x86_64.AppImage…
+  artifactName: "caimex-one-${os}-${arch}.${ext}",
   directories: { output: "dist", buildResources: "resources" },
   files: ["out/**/*", "package.json", "!**/node_modules/**"],
-  extraResources: [
-    // One per architecture; ${arch} picks the one matching the build.
-    { from: "resources/caimex-cli-${arch}", to: "caimex-cli" },
-    { from: "resources/plugins", to: "." },
-  ],
+  // The daemon, one per platform and architecture (${os} and ${arch} pick the one
+  // matching the build), and the plugins every platform shares.
+  extraResources: [{ from: "resources/plugins", to: "." }],
   // No updater yet, so nothing is published from here.
   publish: null,
   afterPack: async (context) => {
     const resources = context.packager.getResourcesDir(context.appOutDir)
-    for (const file of ["caimex-cli", "caimex-work/server.js", "caimex-voice/server.js"]) {
+    const cli = context.electronPlatformName === "win32" ? "caimex-cli.exe" : "caimex-cli"
+    for (const file of [cli, "caimex-work/server.js", "caimex-voice/server.js"]) {
       const info = await stat(path.join(resources, file)).catch(() => undefined)
       if (!info?.isFile() || info.size === 0)
         throw new Error(`Packaged app is missing ${file}; run \`bun run stage\` first.`)
@@ -58,6 +61,7 @@ const config: Configuration = {
     category: "public.app-category.productivity",
     icon: "resources/icon.icns",
     target: ["dmg", "zip"],
+    extraResources: [{ from: "resources/caimex-cli-mac-${arch}", to: "caimex-cli" }],
     extendInfo: {
       NSMicrophoneUsageDescription:
         "Caimex One listens while you dictate or while voice is on, so you can type by speaking, talk to a thread or take a live call.",
@@ -80,6 +84,34 @@ const config: Configuration = {
       : { identity: null }),
   },
   dmg: { title: "Caimex One" },
+  win: {
+    // electron-builder makes the .ico from the 1024px PNG.
+    icon: "resources/icon.png",
+    target: ["nsis", "zip"],
+    extraResources: [{ from: "resources/caimex-cli-win-${arch}.exe", to: "caimex-cli.exe" }],
+  },
+  // A per-user install by default (no admin prompt), with the choice of folder offered.
+  nsis: {
+    oneClick: false,
+    perMachine: false,
+    allowToChangeInstallationDirectory: true,
+    shortcutName: "Caimex One",
+    uninstallDisplayName: "Caimex One",
+  },
+  linux: {
+    icon: "resources/icon.png",
+    target: ["AppImage", "deb"],
+    category: "Office",
+    maintainer: "Econet AI",
+    synopsis: "Chat, work and code in one desktop app",
+    executableName: "caimex-one",
+    desktop: { entry: { StartupWMClass: "Caimex One" } },
+    extraResources: [
+      { from: "resources/caimex-cli-linux-${arch}", to: "caimex-cli" },
+      // The window icon (main/index.ts): Linux takes it from the window, not the package.
+      { from: "resources/icon.png", to: "icon.png" },
+    ],
+  },
   npmRebuild: false,
 }
 

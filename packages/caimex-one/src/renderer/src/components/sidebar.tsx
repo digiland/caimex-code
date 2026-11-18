@@ -10,10 +10,11 @@ import type { BrowseTab } from "./browse"
 import { CaimexMark } from "./sign-in"
 import { Menu } from "./menu"
 import type { Section } from "./settings"
+import { keys, local } from "../keys"
 
 const DAY = 86_400_000
 
-const THEME_NAME: Record<Theme, string> = { system: "Match macOS", light: "Light", dark: "Dark" }
+const THEME_NAME: Record<Theme, string> = { system: local("Match macOS"), light: "Light", dark: "Dark" }
 const THEME_ICON: Record<Theme, IconName> = { system: "monitor", light: "sun", dark: "moon" }
 // Three tabs, one list each (Chat, Code, Agents). Threads that want something from you
 // come first, then the ones still working. After that Chat falls into place by when it
@@ -149,7 +150,7 @@ export function Sidebar(props: {
               >
                 <Icon name="plus" size={16} />
                 <span>{ws.tab() === "code" ? "New code thread" : "New chat"}</span>
-                <kbd>⌘N</kbd>
+                <kbd>{keys("⌘N")}</kbd>
               </button>
               <button
                 class="sidebar-menu-row"
@@ -283,7 +284,7 @@ export function Sidebar(props: {
       <div class="sidebar-foot">
         <button
           class="account-chip"
-          title={ws.signedIn() ? "Account settings (⌘,)" : "Sign in to Caimex"}
+          title={ws.signedIn() ? keys("Account settings (⌘,)") : "Sign in to Caimex"}
           onClick={() => (ws.signedIn() === false ? void ws.signIn() : props.onSettings("account"))}
         >
           <span class="account-mark" classList={{ off: ws.signedIn() === false }}>
@@ -296,10 +297,10 @@ export function Sidebar(props: {
             </span>
           </span>
         </button>
-        <button class="foot-button icon" onClick={props.onPalette} title="Go to anything (⌘K)">
+        <button class="foot-button icon" onClick={props.onPalette} title={keys("Go to anything (⌘K)")}>
           <Icon name="search" size={15} />
         </button>
-        <button class="foot-button icon" onClick={() => props.onLibrary()} title="Connections, skills and memory (⌘L)">
+        <button class="foot-button icon" onClick={() => props.onLibrary()} title={keys("Connections, skills and memory (⌘L)")}>
           <Icon name="plug" size={15} />
         </button>
         <Menu
@@ -310,13 +311,13 @@ export function Sidebar(props: {
           items={[
             { id: "light", label: "Light", checked: props.theme === "light" },
             { id: "dark", label: "Dark", checked: props.theme === "dark" },
-            { id: "system", label: "Match macOS", checked: props.theme === "system" },
+            { id: "system", label: local("Match macOS"), checked: props.theme === "system" },
           ]}
           onPick={(id) => props.onTheme(id as Theme)}
         >
           <Icon name={THEME_ICON[props.theme]} size={15} />
         </Menu>
-        <button class="foot-button icon" onClick={() => props.onSettings()} title="Settings (⌘,)">
+        <button class="foot-button icon" onClick={() => props.onSettings()} title={keys("Settings (⌘,)")}>
           <Icon name="gear" size={15} />
         </button>
       </div>
@@ -409,7 +410,7 @@ function Row(props: {
             { id: "snooze-week", label: "Snooze until next week", detail: "Monday, 9 in the morning" },
             { id: "rename", label: "Rename" },
             { id: "fork", label: "Duplicate" },
-            { id: "reveal", label: "Show folder in Finder" },
+            { id: "reveal", label: local("Show folder in Finder") },
             { id: "archive", label: "Archive" },
             { id: "delete", label: "Delete…", danger: true },
           ]}

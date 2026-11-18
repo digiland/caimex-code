@@ -2,6 +2,7 @@ import { createMemo, createResource, createSignal, For, onCleanup, onMount, Show
 import type { DictationSettings, Dictated } from "../api"
 import { matches, relativeTime } from "../format"
 import { Icon } from "../icons"
+import { keys } from "../keys"
 
 // Settings → Dictation: how dictating anywhere on the Mac behaves, the words it should
 // know, and what was dictated lately.
@@ -54,7 +55,7 @@ export function DictationSettingsPage() {
       {(chosen) => (
         <>
           <p class="pref-intro">
-            Hold ⌥Space and talk, or press it to start and again to finish; the mic in the message box does the same.
+            Hold {keys("⌥Space")} and talk, or press it to start and again to finish; the mic in the message box does the same.
             The words appear as you speak and land where the cursor is. Esc cancels.
           </p>
           <h3>How it writes</h3>

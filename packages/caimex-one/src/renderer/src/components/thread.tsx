@@ -15,6 +15,7 @@ import { VoiceBar } from "./voice"
 import { isAssistant, isUser } from "../api"
 import { prefs } from "../prefs"
 import { continuationRound } from "../goals"
+import { keys, local } from "../keys"
 
 export function Thread(props: {
   ws: Workspace
@@ -126,7 +127,7 @@ export function Thread(props: {
     <div class="thread" classList={{ "side-thread": props.side }}>
       <header class="thread-head drag" data-ui="thread-header" classList={{ hidden: props.bare }}>
         <Show when={!props.sidebarOpen}>
-          <button class="ghost nodrag" title="Show threads (⌘B)" onClick={props.onToggleSidebar}>
+          <button class="ghost nodrag" title={keys("Show threads (⌘B)")} onClick={props.onToggleSidebar}>
             <Icon name="sidebar" />
           </button>
         </Show>
@@ -161,7 +162,7 @@ export function Thread(props: {
             align="right"
             title={tidyPath(props.session.location.directory, home())}
             items={[
-              { id: "reveal", label: "Show in Finder", detail: tidyPath(props.session.location.directory, home()) },
+              { id: "reveal", label: local("Show in Finder"), detail: tidyPath(props.session.location.directory, home()) },
               {
                 id: "move",
                 label: kind() === "chat" ? "Move into a project…" : "Move to another project…",
@@ -184,7 +185,7 @@ export function Thread(props: {
           <button
             class="ghost"
             classList={{ on: props.panelOpen }}
-            title="What it made, changes and files (⌘J)"
+            title={keys("What it made, changes and files (⌘J)")}
             onClick={props.onTogglePanel}
           >
             <Icon name="panel" />
@@ -392,7 +393,7 @@ export function Thread(props: {
                 <button
                   class="chip icon"
                   classList={{ on: voice() }}
-                  title={voice() ? "Close voice" : "Talk it through out loud, or start a live call (⌘⇧V)"}
+                  title={voice() ? "Close voice" : keys("Talk it through out loud, or start a live call (⌘⇧V)")}
                   onClick={() => setVoice(!voice())}
                 >
                   <Icon name="waves" size={15} />

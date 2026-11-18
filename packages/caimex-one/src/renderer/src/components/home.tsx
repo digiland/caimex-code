@@ -6,6 +6,7 @@ import type { Workspace } from "../workspace"
 import { Avatar } from "./agents-page"
 import { Composer } from "./composer"
 import { AccessPicker, ModelPicker, ProjectPicker, RolePicker } from "./pickers"
+import { local } from "../keys"
 
 type Starter = { say: string; text: string; role: string; icon: IconName }
 
@@ -17,7 +18,7 @@ const CHAT_STARTERS: Starter[] = [
   { say: "Design a poster, slide or social post", text: "Design ", role: "build", icon: "brush" },
   { say: "Draft an email, memo or proposal", text: "Draft ", role: "writer", icon: "work" },
   { say: "Make sense of a spreadsheet or an export", text: "Analyse ", role: "analyst", icon: "chat" },
-  { say: "Sort something out on this Mac", text: "", role: "build", icon: "code" },
+  { say: local("Sort something out on this Mac"), text: "", role: "build", icon: "code" },
 ]
 
 const CODE_STARTERS: Starter[] = [
@@ -113,7 +114,7 @@ export function Home(props: { ws: Workspace; onImages: () => void; onAgents: () 
               <h2>Sign in to start</h2>
               <p>
                 Caimex One works through your Caimex account: its models, web search and voice. Your chats, files and
-                agents stay on this Mac.
+                agents stay on {local("this Mac")}.
               </p>
             </div>
             <div class="welcome-actions">

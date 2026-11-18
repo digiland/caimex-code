@@ -21,6 +21,7 @@ import { tidyPath } from "../format"
 import { prefs, setPref, type Prefs } from "../prefs"
 import { pickableRoles, roleLabel } from "../threads"
 import type { Workspace } from "../workspace"
+import { isMac, keys, local } from "../keys"
 
 // Preferences, one section at a time. Each control says what it changes in plain words;
 // anything that belongs to the assistant itself (agents, memory, connections) is in the
@@ -71,6 +72,10 @@ const GROUPS: { title: string; sections: [Section, string][] }[] = [
   },
 ]
 
+// Pages about macOS's own switches. Windows and Linux have no such panes to read or
+// link to, and grant the microphone to the app without asking.
+const MAC_ONLY = new Set<Section>(["permissions"])
+
 // Each page says what it is for in one line, so the rows below need no preamble.
 const PAGES: Record<Section, { title: string; note: string }> = {
   general: {
@@ -95,7 +100,7 @@ const PAGES: Record<Section, { title: string; note: string }> = {
   },
   ratings: {
     title: "Ratings",
-    note: "The replies you marked good or bad, kept on this Mac.",
+    note: local("The replies you marked good or bad, kept on this Mac."),
   },
   permissions: {
     title: "Permissions",
@@ -111,7 +116,7 @@ const PAGES: Record<Section, { title: string; note: string }> = {
   },
 }
 const THEMES: [Theme, string][] = [
-  ["system", "Match macOS"],
+  ["system", local("Match macOS")],
   ["light", "Light"],
   ["dark", "Dark"],
 ]
@@ -154,7 +159,7 @@ export function Settings(props: {
             {(group) => (
               <div class="settings-group">
                 <span class="settings-group-title">{group.title}</span>
-                <For each={group.sections}>
+                <For each={group.sections.filter(([id]) => isMac || !MAC_ONLY.has(id))}>
                   {([id, label]) => (
                     <button classList={{ current: section() === id }} onClick={() => setSection(id)}>
                       {label}
@@ -266,8 +271,8 @@ function General(props: { ws: Workspace }) {
         <Choice
           value={prefs.sendWith}
           options={[
-            ["enter", "Return"],
-            ["mod-enter", "⌘ Return"],
+            ["enter", keys("Return")],
+            ["mod-enter", keys("⌘ Return")],
           ]}
           onPick={(value) => setPref("sendWith", value)}
         />
@@ -324,7 +329,7 @@ function General(props: { ws: Workspace }) {
           title={tidyPath(props.ws.places()?.work ?? "", props.ws.places()?.home)}
           onClick={() => void window.caimex.reveal(props.ws.places()?.work ?? "")}
         >
-          Show in Finder
+          {local("Show in Finder")}
         </button>
       </Row>
     </>
@@ -569,7 +574,7 @@ function Voice(props: { ws: Workspace; onConnections: () => void }) {
     <>
       <h3>Talk</h3>
       <p class="pref-intro">
-        The mic in any thread's composer (⌘⇧V). Pause when you're done speaking; it answers out loud and can hand work
+        The mic in any thread's composer ({keys("⌘⇧V")}). Pause when you're done speaking; it answers out loud and can hand work
         to the thread. Runs through your Caimex account.
       </p>
       <div class="voice-grid">

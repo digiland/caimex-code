@@ -2,6 +2,7 @@ import { createMemo, createResource, createSignal, For, Show } from "solid-js"
 import type { Api, Model, ModelRef } from "../api"
 import { Icon } from "../icons"
 import { previewURL } from "./made"
+import { keys } from "../keys"
 
 // The image studio, after CAIMEx Image on the web: make a picture, then keep working on
 // the one on stage. Everything made is saved in the thread's own folder (images/), so
@@ -276,7 +277,7 @@ export function ImageStudio(props: { api: Api; directory: string; start?: string
               onClick={() => void generate()}
             >
               {busy() === "generate" ? "Working…" : mode() === "edit" ? "Apply the change" : "Make it"}
-              <kbd>⌘↵</kbd>
+              <kbd>{keys("⌘↵")}</kbd>
             </button>
           </Show>
         </div>

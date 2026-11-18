@@ -20,6 +20,7 @@ import { Icon } from "../icons"
 import { Markdown } from "./markdown"
 import { isVisual, Visual } from "./visual"
 import { prefs } from "../prefs"
+import { local } from "../keys"
 
 // The daemon stores one assistant message per model step, so a single answer can span
 // dozens of them. The transcript reads better the way a person thinks of it: you asked,
@@ -761,7 +762,7 @@ function SecretCard(props: { part: ToolPart }) {
         {input().purpose || "A secret is needed"}
       </div>
       <p class="secret-why">
-        It is saved on this Mac as <code>{input().name}</code> and never shown to the model or kept in the
+        It is saved on {local("this Mac")} as <code>{input().name}</code> and never shown to the model or kept in the
         conversation.
         <Show when={input().where}>
           {" "}

@@ -11,8 +11,10 @@
     "build": "electron-vite build",
     "typecheck": "tsc -b",
     "stage": "bun ./scripts/stage.ts",
-    "package": "bun run stage && electron-vite build && electron-builder --mac --arm64 --x64 --config electron-builder.config.ts --publish never",
-    "package:local": "bun run stage --arch=arm64 && electron-vite build && electron-builder --mac --arm64 --dir --config electron-builder.config.ts --publish never"
+    "package": "bun run stage --os=mac && electron-vite build && electron-builder --mac --arm64 --x64 --config electron-builder.config.ts --publish never",
+    "package:local": "bun run stage --os=mac --arch=arm64 && electron-vite build && electron-builder --mac --arm64 --dir --config electron-builder.config.ts --publish never",
+    "package:win": "bun run stage --os=win --arch=x64 && electron-vite build && electron-builder --win --x64 --config electron-builder.config.ts --publish never",
+    "package:linux": "bun run stage --os=linux --arch=x64 && electron-vite build && electron-builder --linux --x64 --config electron-builder.config.ts --publish never"
   },
   "devDependencies": {
     "@types/node": "catalog:",

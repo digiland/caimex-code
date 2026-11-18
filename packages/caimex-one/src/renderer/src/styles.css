@@ -4824,3 +4824,17 @@ button.turn-stats[aria-expanded="true"] {
     animation: none;
   }
 }
+
+/* ---- Windows and Linux ---------------------------------------------------------------
+   On macOS the window buttons sit over the page (titleBarStyle: hiddenInset), so the
+   sidebar keeps an empty band at the top and a sidebar-less header starts past them.
+   Windows and Linux draw a title bar above the page instead: no band, no inset. */
+:root:not([data-platform="darwin"]) .sidebar-top {
+  height: 10px;
+}
+:root:not([data-platform="darwin"]) .no-sidebar .thread-head {
+  padding-left: 11px;
+}
+:root:not([data-platform="darwin"]) .no-sidebar .agent-head {
+  padding-left: 14px;
+}

@@ -14,6 +14,7 @@ import { Portal } from "solid-js/web"
 import type { Api, FileEntry } from "../api"
 import { Icon } from "../icons"
 import { Markdown } from "./markdown"
+import { local } from "../keys"
 
 // What a thread has made: designs, images, documents. A chat's folder is its workbench,
 // and this is the view onto it — rendered, not listed — with the few things you do with
@@ -225,7 +226,7 @@ function Viewer(props: {
             Expand
           </button>
         </Show>
-        <button class="ghost" title="Show in Finder" onClick={() => void window.caimex.reveal(full())}>
+        <button class="ghost" title={local("Show in Finder")} onClick={() => void window.caimex.reveal(full())}>
           <Icon name="folder" size={14} />
         </button>
       </div>

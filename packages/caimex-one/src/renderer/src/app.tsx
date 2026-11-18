@@ -20,6 +20,7 @@ import { Icon } from "./icons"
 import { roleLabel } from "./threads"
 import { chooseAppearance } from "./themes"
 import { createWorkspace, NEW, type Workspace } from "./workspace"
+import { keys } from "./keys"
 
 const SHORTCUTS: [string, string][] = [
   ["⌘N", "New chat, or new code thread in Code"],
@@ -249,7 +250,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
                     <>
                       <header class="thread-head drag" data-ui="thread-header">
                         <Show when={!sidebarOpen()}>
-                          <button class="ghost nodrag" title="Show threads (⌘B)" onClick={() => setSidebarOpen(true)}>
+                          <button class="ghost nodrag" title={keys("Show threads (⌘B)")} onClick={() => setSidebarOpen(true)}>
                             <Icon name="sidebar" />
                           </button>
                         </Show>
@@ -452,11 +453,11 @@ function Shell(props: { api: Api; reconnect: () => void }) {
             <h2>Keyboard shortcuts</h2>
             <dl>
               <For each={SHORTCUTS}>
-                {([keys, what]) => (
+                {([combo, what]) => (
                   <>
-                    <dt>{what}</dt>
+                    <dt>{keys(what)}</dt>
                     <dd>
-                      <kbd>{keys}</kbd>
+                      <kbd>{keys(combo)}</kbd>
                     </dd>
                   </>
                 )}
