@@ -3467,15 +3467,14 @@ select.field {
   border-radius: 8px;
   display: grid;
   place-items: center;
-  background: var(--mint);
-  color: #031f73;
-  font-weight: 750;
-  font-size: 14px;
-  letter-spacing: -0.02em;
+  overflow: hidden;
+}
+.account-mark .caimex-mark {
+  display: block;
 }
 .account-mark.off {
-  background: rgba(255, 255, 255, 0.14);
-  color: var(--text);
+  filter: grayscale(1);
+  opacity: 0.45;
 }
 .account-text {
   display: flex;

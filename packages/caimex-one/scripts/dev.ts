@@ -31,7 +31,10 @@ async function prepareBundle() {
   for (const key of ["CFBundleName", "CFBundleDisplayName"])
     await $`plutil -replace ${key} -string ${"Caimex"} ${plist}`
   await $`plutil -replace CFBundleIdentifier -string ${"zw.co.econetai.caimex.one.dev"} ${plist}`
-  await Bun.write(join(bundle, "Contents/Resources/electron.icns"), icon)
+  // Its own icon name, rather than overwriting Electron's: LaunchServices caches an
+  // app's icon per bundle, and a fresh file name is what makes the Dock look again.
+  await Bun.write(join(bundle, "Contents/Resources/Caimex.icns"), icon)
+  await $`plutil -replace CFBundleIconFile -string ${"Caimex.icns"} ${plist}`
   // Changing the bundle's resources invalidates Electron's signature.
   await $`codesign --force --deep --sign - ${bundle}`
   await Bun.write(join(root, "ready"), "")

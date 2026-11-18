@@ -3,10 +3,10 @@ import type { Session, Theme } from "../api"
 import { folderName, matches, relativeTime, tidyPath } from "../format"
 import { Icon, type IconName } from "../icons"
 import { KINDS } from "../threads"
-import { nextTheme } from "../themes"
 import { NEW, type Workspace } from "../workspace"
 import { AgentList } from "./agents-page"
 import type { BrowseTab } from "./browse"
+import { CaimexMark } from "./sign-in"
 import { Menu } from "./menu"
 
 const DAY = 86_400_000
@@ -48,9 +48,7 @@ export function Sidebar(props: {
     ws.sessions.list.filter(
       (session) =>
         inTab(session) &&
-        (query()
-          ? matches(`${ws.threadTitle(session.id)} ${session.location.directory}`, query())
-          : !asleep(session)),
+        (query() ? matches(`${ws.threadTitle(session.id)} ${session.location.directory}`, query()) : !asleep(session)),
     ),
   )
   const sleeping = createMemo(() =>
@@ -228,7 +226,11 @@ export function Sidebar(props: {
                         <span class="row-title">{ws.threadTitle(session.id)}</span>
                         <span class="row-where">until {until(ws.snoozedUntil(session.id)!)}</span>
                       </span>
-                      <button class="ghost restore" title="Back in the list now" onClick={() => ws.snooze(session.id, undefined)}>
+                      <button
+                        class="ghost restore"
+                        title="Back in the list now"
+                        onClick={() => ws.snooze(session.id, undefined)}
+                      >
                         Wake
                       </button>
                     </div>
@@ -283,7 +285,7 @@ export function Sidebar(props: {
           onClick={() => (ws.signedIn() === false ? void ws.signIn() : props.onSettings())}
         >
           <span class="account-mark" classList={{ off: ws.signedIn() === false }}>
-            C
+            <CaimexMark size={28} />
           </span>
           <span class="account-text">
             <span class="account-name account-email">{(ws.signedIn() && ws.account()?.label) || "Caimex"}</span>
@@ -432,7 +434,7 @@ function wakeAt(choice: "hour" | "tomorrow" | "week") {
   if (choice === "hour") return at.getTime() + 60 * 60 * 1000
   at.setHours(9, 0, 0, 0)
   if (choice === "tomorrow") at.setDate(at.getDate() + 1)
-  else at.setDate(at.getDate() + (((8 - at.getDay()) % 7) || 7))
+  else at.setDate(at.getDate() + ((8 - at.getDay()) % 7 || 7))
   return at.getTime()
 }
 
