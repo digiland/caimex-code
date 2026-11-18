@@ -7,7 +7,7 @@
   "type": "module",
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
+    "dev": "bun ./scripts/dev.ts",
     "build": "electron-vite build",
     "typecheck": "tsc -b",
     "stage": "bun ./scripts/stage.ts",
