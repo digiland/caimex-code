@@ -1,7 +1,7 @@
 import { createSignal, For, Match, Show, Switch } from "solid-js"
 import { folderName, tidyPath } from "../format"
 import { Icon, type IconName } from "../icons"
-import { roleLabel } from "../threads"
+import { roleLabel, pickableRoles } from "../threads"
 import type { Workspace } from "../workspace"
 import { Avatar } from "./agents-page"
 import { Composer } from "./composer"
@@ -49,7 +49,11 @@ export function Home(props: { ws: Workspace; onImages: () => void; onAgents: () 
     // Making a picture is better done in the studio than described in chat.
     if (starter.icon === "image") return props.onImages()
     if (code() && !ws.project() && !(await ws.pickProject())) return
-    ws.setRole(starter.role)
+    // A starter names the role that does it. A service without the work plugin has no
+    // Researcher/Writer/Analyst, and sending to a missing agent fails, so the text goes
+    // to whoever is selected instead.
+    const available = pickableRoles(ws.catalog().agents).map((agent) => agent.id)
+    ws.setRole(available.includes(starter.role) ? starter.role : "build")
     setSeed({ text: starter.text, at: Date.now() })
   }
 
