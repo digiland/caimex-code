@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url"
 
 // macOS takes the name in the Dock, the app menu and the app switcher from the bundle it
 // launched, not from app.setName(). The stock Electron.app says "Electron", so a dev run
-// starts from a copy of it renamed to this app, the way Caimex Desktop does.
+// starts from a copy of it named Caimex, the way Caimex Desktop does.
 async function prepareBundle() {
   const electron = dirname(fileURLToPath(import.meta.resolve("electron/package.json")))
   const icon = Bun.file(join(import.meta.dirname, "../resources/icon.icns"))
@@ -21,7 +21,7 @@ async function prepareBundle() {
     .slice(0, 16)
 
   const root = join(import.meta.dirname, "../node_modules/.cache/caimex-one-dev", hash)
-  const bundle = join(root, "Caimex One Dev.app")
+  const bundle = join(root, "Caimex.app")
   const executable = join(bundle, "Contents/MacOS/Electron")
   if (await Bun.file(join(root, "ready")).exists()) return executable
 
@@ -29,7 +29,7 @@ async function prepareBundle() {
   await $`ditto ${join(electron, "dist/Electron.app")} ${bundle}`
   const plist = join(bundle, "Contents/Info.plist")
   for (const key of ["CFBundleName", "CFBundleDisplayName"])
-    await $`plutil -replace ${key} -string ${"Caimex One Dev"} ${plist}`
+    await $`plutil -replace ${key} -string ${"Caimex"} ${plist}`
   await $`plutil -replace CFBundleIdentifier -string ${"zw.co.econetai.caimex.one.dev"} ${plist}`
   await Bun.write(join(bundle, "Contents/Resources/electron.icns"), icon)
   // Changing the bundle's resources invalidates Electron's signature.
