@@ -5,10 +5,12 @@ import { extname, join, resolve } from "node:path"
 import { promisify } from "node:util"
 import type { Plugin } from "@opencode/plugin"
 import { extractText, getDocumentProxy } from "unpdf"
-import { memoryTool } from "./memory"
+import { learnedSkillsDir, memoryTool } from "./memory"
 import { lspTools } from "./lsp"
 import { searchConversations } from "./recall"
 import { visualTools } from "./visual"
+
+export { learnedSkillsDir }
 
 // Tools the work modes add. 2.x lets a plugin add tools but not raise permission prompts,
 // so each tool is safe on its own terms: reading and notifying only read or notify, and
@@ -322,7 +324,71 @@ const askSecret: ToolSpec = {
 }
 
 // ---------------------------------------------------------------------------
-// notify: a macOS notification, so a long or scheduled task can say it's done.
+// notify: a desktop notification, so a long or scheduled task can say it's done.
+
+const notifyText = (text: string, limit: number) => text.replace(/[\r\n]+/g, " ").trim().slice(0, limit)
+
+export function notificationCommand(
+  title: string,
+  message: string,
+  platform: NodeJS.Platform = process.platform,
+): { command: string; args: string[] } | undefined {
+  const cleanTitle = notifyText(title, 80) || "Caimex"
+  const cleanMessage = notifyText(message, 240)
+  if (platform === "darwin") {
+    const quote = (text: string) => `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`
+    return {
+      command: "osascript",
+      args: ["-e", `display notification ${quote(cleanMessage)} with title ${quote(cleanTitle)}`],
+    }
+  }
+  if (platform === "linux") {
+    return {
+      command: "notify-send",
+      args: [cleanTitle, cleanMessage],
+    }
+  }
+  if (platform === "win32") {
+    const psQuote = (text: string) => `'${text.replace(/'/g, "''")}'`
+    const script = [
+      "Add-Type -AssemblyName System.Windows.Forms;",
+      "$n = New-Object System.Windows.Forms.NotifyIcon;",
+      "$n.Icon = [System.Drawing.SystemIcons]::Information;",
+      "$n.Visible = $true;",
+      `$n.ShowBalloonTip(5000, ${psQuote(cleanTitle)}, ${psQuote(cleanMessage)}, [System.Windows.Forms.ToolTipIcon]::Info);`,
+      "Start-Sleep -Milliseconds 200;",
+      "$n.Dispose()",
+    ].join(" ")
+    return {
+      command: "powershell.exe",
+      args: ["-NoProfile", "-NonInteractive", "-Command", script],
+    }
+  }
+  return undefined
+}
+
+export async function sendNotification(
+  title: string,
+  message: string,
+  deps?: {
+    platform?: NodeJS.Platform
+    run?: (command: string, args: string[]) => Promise<unknown>
+  },
+): Promise<string> {
+  const platform = deps?.platform ?? process.platform
+  const spec = notificationCommand(title, message, platform)
+  if (!spec) return `Notifications are not supported on ${platform}; nothing was shown.`
+  const run = deps?.run ?? ((command: string, args: string[]) => exec(command, args))
+  try {
+    await run(spec.command, spec.args)
+    return "Notification shown."
+  } catch (error) {
+    if (platform === "linux") {
+      return "Notifications require notify-send on Linux, which is not installed or unavailable; nothing was shown."
+    }
+    throw error
+  }
+}
 
 const notify: ToolSpec = {
   description:
@@ -336,14 +402,7 @@ const notify: ToolSpec = {
     required: ["message"],
     additionalProperties: false,
   },
-  execute: async (input) => {
-    const message = (str(input?.message) ?? "").slice(0, 240)
-    const title = (str(input?.title) ?? "Caimex").slice(0, 80)
-    if (process.platform !== "darwin") return "Notifications are only supported on macOS; nothing was shown."
-    const quote = (text: string) => `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`
-    await exec("osascript", ["-e", `display notification ${quote(message)} with title ${quote(title)}`])
-    return "Notification shown."
-  },
+  execute: async (input) => sendNotification(str(input?.title) ?? "Caimex", str(input?.message) ?? ""),
 }
 
 
@@ -356,11 +415,6 @@ const notify: ToolSpec = {
 // that cannot contain a path separator. Learned skills live in the work folder rather
 // than in the plugin so they belong to the person — visible, editable, deletable — and
 // they are filed under their own id, so one can never quietly replace a shipped skill.
-
-/** Where skills the agent writes are kept, alongside the work they came from. */
-export function learnedSkillsDir() {
-  return join(process.env.CAIMEX_WORK_ROOT || join(homedir(), "Caimex Work"), ".skills")
-}
 
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 

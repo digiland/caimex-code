@@ -1,12 +1,14 @@
 import { Database } from "bun:sqlite"
-import { existsSync, readdirSync, statSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
+import { entries, learnedSkillsDir, memoryOn } from "./memory"
 
 // search_conversations: what was said in earlier conversations, for "what did we decide
 // about X last week" or "find the chat where I pasted the budget". Reads the service's
 // own database read-only and searches only what people and the model said (not tool
-// output), so a hit is something worth quoting back.
+// output), so a hit is something worth quoting back. Also searches saved memory
+// (user, notes, project) and learned skills by default.
 
 type Spec = {
   description: string
@@ -63,9 +65,63 @@ function excerpt(text: string, words: string[]) {
 
 const when = (time: number) => new Date(time).toISOString().slice(0, 16).replace("T", " ")
 
+function parseSkill(filePath: string, fileName: string) {
+  const text = readFileSync(filePath, "utf8")
+  const match = /^---\n([\s\S]*?)\n---\n?/.exec(text)
+  const meta = Object.fromEntries(
+    (match?.[1] ?? "")
+      .split("\n")
+      .map((line) => /^(\w+):\s*(.*)$/.exec(line))
+      .filter((found): found is RegExpExecArray => !!found)
+      .map((found) => [found[1], found[2].trim()]),
+  )
+  return {
+    name: meta.name || fileName.replace(/\.md$/, ""),
+    description: meta.description ?? "",
+    body: (match ? text.slice(match[0].length) : text).trim(),
+  }
+}
+
+export function recallMemoryAndSkills(words: string[], directory: string): string[] {
+  if (!words.length) return []
+  const hits: string[] = []
+
+  if (memoryOn()) {
+    for (const store of ["user", "notes", "project"] as const) {
+      if (store === "project" && !directory) continue
+      const list = entries(store, store === "project" ? directory : undefined)
+      for (const entry of list) {
+        const lower = entry.toLowerCase()
+        if (words.every((word) => lower.includes(word))) {
+          hits.push(`- [memory: ${store}] ${entry}`)
+        }
+      }
+    }
+  }
+
+  const skillsDir = learnedSkillsDir()
+  if (existsSync(skillsDir)) {
+    for (const file of readdirSync(skillsDir).filter((name) => name.endsWith(".md"))) {
+      try {
+        const skill = parseSkill(join(skillsDir, file), file)
+        const searchable = `${skill.name}\n${skill.description}\n${skill.body}`.toLowerCase()
+        if (!words.every((word) => searchable.includes(word))) continue
+        const label = skill.description ? `${skill.name} — ${skill.description}` : skill.name
+        const bodyLower = skill.body.toLowerCase()
+        const detail = skill.body && words.some((word) => bodyLower.includes(word)) ? `\n  ${excerpt(skill.body, words)}` : ""
+        hits.push(`- [skill: ${skill.name}] ${label}${detail}`)
+      } catch {
+        // skip unreadable skill file
+      }
+    }
+  }
+
+  return hits
+}
+
 export const searchConversations: Spec = {
   description:
-    "Search what was said in this person's earlier conversations with you: their messages and your replies (not tool output). Use it when they refer to something from before (\"what did we decide about the launch\", \"the chat where I sent the budget\") or when earlier context would help. Every word in `query` must appear in a message. Returns matching messages with the conversation title, date and a short excerpt; use `conversation` to read more of one conversation.",
+    "Search what was said in this person's earlier conversations with you (their messages and your replies, not tool output), as well as saved memory (user, notes, project) and learned skills. Use it when they refer to something from before (\"what did we decide about the launch\", \"the chat where I sent the budget\") or when earlier context would help. Every word in `query` must appear in a match. Returns matching memory/skills and messages with the conversation title, date and a short excerpt; use `conversation` to read more of one conversation.",
   parameters: {
     type: "object",
     properties: {
@@ -77,12 +133,14 @@ export const searchConversations: Spec = {
         type: "string",
         description: "A conversation id from an earlier result: returns its messages in order (with query, only those that match).",
       },
+      include_memory: {
+        type: "boolean",
+        description: "Also search saved memory (user, notes, project) and learned skills. Default true.",
+      },
       limit: { type: "number", description: "How many results, at most 40. Default 12." },
     },
   },
   async execute(input, context) {
-    const path = databasePath()
-    if (!path) return "There is no conversation history on this computer yet."
     const words = String(input.query ?? "")
       .toLowerCase()
       .split(/\s+/)
@@ -90,6 +148,17 @@ export const searchConversations: Spec = {
       .slice(0, 8)
     const conversation = typeof input.conversation === "string" ? input.conversation : undefined
     if (!words.length && !conversation) return "Give a query, or a conversation id to read."
+
+    const memoryHits = input.include_memory !== false && words.length > 0 && !conversation
+      ? recallMemoryAndSkills(words, context.directory)
+      : []
+
+    const path = databasePath()
+    if (!path) {
+      if (memoryHits.length) return `## Memory & Learned Skills\n${memoryHits.join("\n")}`
+      return "There is no conversation history on this computer yet."
+    }
+
     const limit = Math.min(40, Math.max(1, Number(input.limit) || 12))
     const types = input.who === "person" ? ["user"] : input.who === "assistant" ? ["assistant"] : ["user", "assistant"]
     const where = [`m.type in (${types.map(() => "?").join(",")})`]
@@ -139,11 +208,8 @@ export const searchConversations: Spec = {
         }
         return titles.get(row.session_id)!
       }
-      if (!hits.length)
-        return conversation
-          ? "Nothing in that conversation matches."
-          : `No earlier messages contain ${words.map((word) => `"${word}"`).join(" and ")}. Try fewer or different words.`
       if (conversation) {
+        if (!hits.length) return "Nothing in that conversation matches."
         const title = titleOf(hits[0].row)
         return [
           `${title} (${conversation})`,
@@ -153,12 +219,22 @@ export const searchConversations: Spec = {
           ),
         ].join("\n")
       }
-      return hits
-        .map(
-          ({ row, text }) =>
-            `- ${titleOf(row)} · ${when(row.time_created)} · ${row.type === "user" ? "person" : "you"} · conversation ${row.session_id}${row.directory === context.directory ? " · this folder" : ""}\n  ${words.length ? excerpt(text, words) : text.slice(0, 300)}`,
-        )
-        .join("\n")
+      const conversationLines = hits.length
+        ? hits
+            .map(
+              ({ row, text }) =>
+                `- ${titleOf(row)} · ${when(row.time_created)} · ${row.type === "user" ? "person" : "you"} · conversation ${row.session_id}${row.directory === context.directory ? " · this folder" : ""}\n  ${words.length ? excerpt(text, words) : text.slice(0, 300)}`,
+            )
+            .join("\n")
+        : undefined
+      if (memoryHits.length && conversationLines) {
+        return `## Memory & Learned Skills\n${memoryHits.join("\n")}\n\n## Earlier Conversations\n${conversationLines}`
+      }
+      if (memoryHits.length) {
+        return `## Memory & Learned Skills\n${memoryHits.join("\n")}`
+      }
+      if (conversationLines) return conversationLines
+      return `No earlier messages contain ${words.map((word) => `"${word}"`).join(" and ")}. Try fewer or different words.`
     } finally {
       db.close()
     }

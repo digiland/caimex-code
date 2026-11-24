@@ -1,19 +1,20 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { Plugin } from "@opencode/plugin"
-import { addEntries, entries, memoryDir, memoryOn, type Store } from "./memory"
+import { addEntries, consolidateEntries, entries, memoryDir, memoryOn, type Generate, type Store } from "./memory"
 import { learnedSkillsDir } from "./tools"
 
 // Learning that doesn't depend on the model remembering to do it. Smaller models
 // rarely call `memory` on their own, so after each thing the person says, a short side
-// request reads it for anything lasting (a fact about them, a preference, a correction)
-// and saves it. After a long task, another asks whether a reusable method came out of
-// it and writes it down as a skill. Each thing learned goes in a journal
-// (memory/learned.jsonl) under the message it came from, which is how Caimex One shows
-// it under the reply with a way to take it back.
+// request reads it for anything lasting (a fact about them, a preference, a correction,
+// or a project convention) and saves it. After a long task, another asks whether a
+// reusable method came out of it and writes it down as a skill. Each thing learned goes
+// in a journal (memory/learned.jsonl) under the message it came from, which is how
+// Caimex One shows it under the reply with a way to take it back.
 
 export type Learning =
-  | { kind: "memory"; store: Store; text: string }
+  | { kind: "memory"; store: "user" | "notes"; text: string }
+  | { kind: "memory"; store: "project"; text: string; directory: string }
   | { kind: "skill"; name: string; description: string; path: string }
 
 export const journalFile = () => join(memoryDir(), "learned.jsonl")
@@ -26,8 +27,6 @@ function journal(sessionID: string, messageID: string, items: Learning[]) {
     items.map((item) => JSON.stringify({ sessionID, messageID, time: Date.now(), ...item })).join("\n") + "\n",
   )
 }
-
-type Generate = (input: { prompt: string }) => Promise<unknown>
 
 async function ask(generate: Generate, prompt: string) {
   const result = (await generate({ prompt })) as { text?: string; data?: { text?: string } } | undefined
@@ -47,7 +46,15 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
 const line = (value: unknown) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "")
 
 // What one message teaches, as lines for each store.
-export function factsPrompt(input: { message: string; previous?: string; user: string[]; notes: string[] }) {
+export function factsPrompt(input: {
+  message: string
+  previous?: string
+  user: string[]
+  notes: string[]
+  project?: string[]
+  directory?: string
+}) {
+  const project = input.project ?? []
   return [
     "You keep a small memory about a person for their AI assistant. It is shown to the assistant in every future conversation.",
     "",
@@ -55,6 +62,8 @@ export function factsPrompt(input: { message: string; previous?: string; user: s
     ...(input.user.length ? input.user.map((entry) => `- ${entry}`) : ["(nothing)"]),
     "Already remembered about how they like things done:",
     ...(input.notes.length ? input.notes.map((entry) => `- ${entry}`) : ["(nothing)"]),
+    `Already remembered about this folder (${input.directory ?? "current folder"}):`,
+    ...(project.length ? project.map((entry) => `- ${entry}`) : ["(nothing)"]),
     "",
     ...(input.previous ? ["The assistant's previous reply, for context:", `"""${clip(input.previous, 1500)}"""`, ""] : []),
     "The person's new message:",
@@ -63,13 +72,14 @@ export function factsPrompt(input: { message: string; previous?: string; user: s
     "What in the new message is worth remembering for future conversations?",
     '- "user": lasting facts about the person: their name, role, organisation, where they are, what they work on, their goals.',
     '- "notes": lasting preferences and corrections about how they want things done: format, tone, length, language, tools, sources. A complaint about the previous reply counts when it says what they want instead.',
-    "Only what they say or clearly mean about themselves or how they always want things. Not what they ask for in this task only, not questions, not anything already remembered. Write each as one short plain line about them in the third person, e.g. \"Name is Brendon.\" or \"Wants option lists as tables, not bullet points.\"",
+    '- "project": lasting facts specific to this folder or repository: architecture, build/test commands, conventions, key file locations.',
+    "Only what they say or clearly mean about themselves, how they always want things, or this folder. Not what they ask for in this task only, not questions, not anything already remembered. Write each as one short plain line, e.g. \"Name is Brendon.\", \"Wants option lists as tables, not bullet points.\", or \"Run tests with bun test inside packages/core.\"",
     'If something new changes an entry already remembered, give it as {"text": "<new line>", "replaces": "<the old entry>"}.',
-    'Answer with JSON only: {"user": [...], "notes": [...]}. Most messages have nothing to remember; then answer {"user": [], "notes": []}.',
+    'Answer with JSON only: {"user": [...], "notes": [...], "project": [...]}. Most messages have nothing to remember; then answer {"user": [], "notes": [], "project": []}.',
   ].join("\n")
 }
 
-type Fact = { text: string; replaces?: string }
+export type Fact = { text: string; replaces?: string }
 
 export function factsFrom(answer: unknown): Record<Store, Fact[]> {
   const read = (value: unknown): Fact[] =>
@@ -84,7 +94,42 @@ export function factsFrom(answer: unknown): Record<Store, Fact[]> {
       .filter((fact): fact is Fact => !!fact && fact.text.length <= 300)
       .slice(0, 5)
   const object = (answer ?? {}) as Record<string, unknown>
-  return { user: read(object.user), notes: read(object.notes) }
+  return { user: read(object.user), notes: read(object.notes), project: read(object.project) }
+}
+
+export async function persistLearnedFacts(
+  facts: Record<Store, Fact[]>,
+  generate: Generate,
+  directory?: string,
+): Promise<Learning[]> {
+  const saved: Learning[] = []
+  for (const store of ["user", "notes", "project"] as const) {
+    const storeDir = store === "project" ? directory : undefined
+    const storeFacts = facts[store]
+    if (!storeFacts.length || (store === "project" && !storeDir)) continue
+
+    const before = entries(store, storeDir)
+    const added = addEntries(store, storeFacts, storeDir)
+    const after = entries(store, storeDir)
+    const overflow = storeFacts
+      .map((fact) => fact.text)
+      .filter((text) => !after.some((entry) => entry.toLowerCase() === text.toLowerCase()))
+
+    if (!overflow.length) {
+      for (const text of added) {
+        saved.push(store === "project" ? { kind: "memory", store, text, directory: storeDir! } : { kind: "memory", store, text })
+      }
+      continue
+    }
+
+    const merged = await consolidateEntries(store, after, overflow, generate, storeDir)
+    const beforeLower = new Set(before.map((entry) => entry.toLowerCase()))
+    for (const text of merged) {
+      if (beforeLower.has(text.toLowerCase())) continue
+      saved.push(store === "project" ? { kind: "memory", store, text, directory: storeDir! } : { kind: "memory", store, text })
+    }
+  }
+  return saved
 }
 
 // A method worth keeping from a task that took many steps, or nothing.
@@ -188,8 +233,19 @@ export async function registerLearning(ctx: Plugin.Context) {
       // the reply is done, so a model that saved the same thing itself isn't doubled.
       const facts = (async () => {
         if (await isSubagent(input.sessionID)) return undefined
+        const directory = ctx.location.directory
         return factsFrom(
-          await ask(generate, factsPrompt({ message, previous, user: entries("user"), notes: entries("notes") })),
+          await ask(
+            generate,
+            factsPrompt({
+              message,
+              previous,
+              user: entries("user"),
+              notes: entries("notes"),
+              project: entries("project", directory),
+              directory,
+            }),
+          ),
         )
       })().catch(() => undefined)
       pending.set(input.sessionID, [...(pending.get(input.sessionID) ?? []), { messageID: input.messageID, facts }])
@@ -206,9 +262,7 @@ export async function registerLearning(ctx: Plugin.Context) {
         const facts = await item.facts
         // The model saved what it learned itself this turn: that stands instead.
         if (!facts || turn?.memorySaved || !memoryOn()) continue
-        const saved: Learning[] = []
-        for (const store of ["user", "notes"] as const)
-          for (const text of addEntries(store, facts[store])) saved.push({ kind: "memory", store, text })
+        const saved = await persistLearnedFacts(facts, generate, ctx.location.directory)
         journal(input.sessionID, item.messageID, saved)
       }
     })().catch(() => {})
