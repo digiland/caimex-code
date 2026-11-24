@@ -6199,3 +6199,123 @@ button.turn-stats[aria-expanded="true"] {
   letter-spacing: 0.02em;
   color: var(--faint);
 }
+
+/* ---- collapsible code projects, Build/Plan toggle & cleaner transcript ------- */
+.project-group-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 8px;
+  padding: 0 2px;
+}
+.threads section:first-child .project-group-row {
+  margin-top: 2px;
+}
+.project-group-head {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-align: left;
+}
+.project-group-head:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.project-group-head svg {
+  flex: none;
+  color: var(--faint);
+}
+.project-group-count {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.project-group-add {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--faint);
+  opacity: 0;
+  transition: opacity 120ms ease, background 120ms ease, color 120ms ease;
+}
+.project-group-row:hover .project-group-add,
+.project-group-add:focus-visible {
+  opacity: 1;
+}
+.project-group-add:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.code-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--hover);
+  border: 0.5px solid var(--line);
+  gap: 2px;
+}
+.code-mode-toggle button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  transition: background 120ms ease, color 120ms ease;
+}
+.code-mode-toggle button:hover {
+  color: var(--text);
+}
+.code-mode-toggle button.active {
+  background: var(--raised);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+
+.work-earlier {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  margin-bottom: 2px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--faint);
+}
+.work-earlier:hover {
+  background: var(--hover);
+  color: var(--muted);
+}
+.aside-note {
+  margin: 4px 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.aside-clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-align: left;
+  line-height: 1.45;
+}

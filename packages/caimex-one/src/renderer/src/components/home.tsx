@@ -6,7 +6,7 @@ import { pickableRoles, roleLabel } from "../threads"
 import type { Workspace } from "../workspace"
 import { Avatar } from "./agents-page"
 import { Composer } from "./composer"
-import { AccessPicker, ModelPicker, ProjectPicker, RolePicker } from "./pickers"
+import { AccessPicker, CodeModePicker, ModelPicker, ProjectPicker, RolePicker } from "./pickers"
 import { local } from "../keys"
 
 type Starter = {
@@ -318,7 +318,9 @@ export function Home(props: {
               <Show when={code()}>
                 <ProjectPicker ws={ws} />
               </Show>
-              <RolePicker ws={ws} value={ws.role()} onPick={ws.setRole} />
+              <Show when={code()} fallback={<RolePicker ws={ws} value={ws.role()} onPick={ws.setRole} />}>
+                <CodeModePicker value={ws.role()} onPick={ws.setRole} />
+              </Show>
               <ModelPicker ws={ws} value={ws.newModel()} onPick={ws.preferModel} />
               <AccessPicker ws={ws} value={ws.access()} onPick={ws.setAccess} />
             </>

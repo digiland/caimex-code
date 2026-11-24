@@ -63,6 +63,23 @@ export function Sidebar(props: {
       .sort((a, b) => ws.snoozedUntil(a.id)! - ws.snoozedUntil(b.id)!),
   )
   const [showSnoozed, setShowSnoozed] = createSignal(false)
+  const [collapsed, setCollapsed] = createSignal<Record<string, boolean>>((() => {
+    try {
+      return JSON.parse(localStorage.getItem("caimex-one:collapsed-projects") || "{}") as Record<string, boolean>
+    } catch {
+      return {}
+    }
+  })())
+  const toggleGroup = (key: string) => {
+    const next = { ...collapsed(), [key]: !collapsed()[key] }
+    setCollapsed(next)
+    try {
+      localStorage.setItem("caimex-one:collapsed-projects", JSON.stringify(next))
+    } catch {
+      // keep in memory for this run
+    }
+  }
+  const isCollapsed = (key: string, project?: boolean) => !!project && !query() && !!collapsed()[key]
   // Something in the other tab wants you: say so on its tab.
   const elsewhere = (kind: string) =>
     ws.sessions.list.filter((session) => ws.kind(session) === kind && ws.waiting().has(session.id)).length
@@ -79,7 +96,7 @@ export function Sidebar(props: {
     const rest = sorted.filter(
       (session) => !needs.includes(session) && !working.includes(session) && !pinned.includes(session),
     )
-    const groups: { key: string; label: string; title?: string; list: Session[]; alert?: boolean }[] = [
+    const groups: { key: string; label: string; title?: string; list: Session[]; alert?: boolean; project?: boolean }[] = [
       { key: "needs", label: "Needs you", list: needs, alert: true },
       { key: "working", label: "Working", list: working },
       { key: "pinned", label: "Pinned", list: pinned },
@@ -97,6 +114,7 @@ export function Sidebar(props: {
           label: folderName(directory),
           title: tidyPath(directory, ws.places()?.home),
           list,
+          project: true,
         })
     } else {
       const buckets: [string, Session[]][] = [
@@ -209,25 +227,59 @@ export function Sidebar(props: {
 
           <nav class="threads" data-ui="thread-list">
             <For each={groups()}>
-              {(group) => (
-                <section>
-                  <h3 classList={{ alert: group.alert }} title={group.title}>
-                    {group.label}
-                  </h3>
-                  <For each={group.list}>
-                    {(session) => (
-                      <Row
-                        ws={ws}
-                        session={session}
-                        renaming={renaming() === session.id}
-                        onRename={() => setRenaming(session.id)}
-                        onRenamed={() => setRenaming(undefined)}
-                        onDelete={() => props.onDelete(session)}
-                      />
-                    )}
-                  </For>
-                </section>
-              )}
+              {(group) => {
+                const open = () => !isCollapsed(group.key, group.project)
+                return (
+                  <section>
+                    <Show
+                      when={group.project}
+                      fallback={
+                        <h3 classList={{ alert: group.alert }} title={group.title}>
+                          {group.label}
+                        </h3>
+                      }
+                    >
+                      <div class="project-group-row">
+                        <button
+                          class="project-group-head"
+                          aria-expanded={open()}
+                          title={group.title}
+                          onClick={() => toggleGroup(group.key)}
+                        >
+                          <Icon name={open() ? "chevron" : "right"} size={11} />
+                          <span class="truncate">{group.label}</span>
+                          <span class="project-group-count">{group.list.length}</span>
+                        </button>
+                        <button
+                          class="project-group-add"
+                          title={`New code thread in ${group.label}`}
+                          aria-label={`New code thread in ${group.label}`}
+                          onClick={() => {
+                            ws.chooseProject(group.key)
+                            ws.select(NEW)
+                          }}
+                        >
+                          <Icon name="plus" size={12} />
+                        </button>
+                      </div>
+                    </Show>
+                    <Show when={open()}>
+                      <For each={group.list}>
+                        {(session) => (
+                          <Row
+                            ws={ws}
+                            session={session}
+                            renaming={renaming() === session.id}
+                            onRename={() => setRenaming(session.id)}
+                            onRenamed={() => setRenaming(undefined)}
+                            onDelete={() => props.onDelete(session)}
+                          />
+                        )}
+                      </For>
+                    </Show>
+                  </section>
+                )
+              }}
             </For>
             <Show when={sleeping().length}>
               <button class="archived-toggle" onClick={() => setShowSnoozed(!showSnoozed())}>

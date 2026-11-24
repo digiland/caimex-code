@@ -77,7 +77,7 @@ export function TurnRail(props: { turns: Turn[]; scroller: () => HTMLElement | u
   const line = (text: string) => text.replace(/\s+/g, " ").trim() || "(a picture or file)"
 
   return (
-    <Show when={props.turns.length >= 2}>
+    <Show when={props.turns.length >= 4}>
       <nav
         class="turn-rail"
         classList={{ open: open() }}

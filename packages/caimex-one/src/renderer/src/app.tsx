@@ -18,7 +18,7 @@ import { Sidebar } from "./components/sidebar"
 import { Thread } from "./components/thread"
 import { compact, money, tidyPath } from "./format"
 import { Icon } from "./icons"
-import { roleLabel } from "./threads"
+import { codeRoleLabel, roleLabel } from "./threads"
 import { chooseAppearance } from "./themes"
 import { createWorkspace, NEW, type Workspace } from "./workspace"
 import { keys } from "./keys"
@@ -592,7 +592,9 @@ function StatusBar(props: { ws: Workspace }) {
       <Show when={session()}>
         {(current) => (
           <>
-            <span class="status-item">{roleLabel(current().agent)}</span>
+            <span class="status-item">
+              {ws.kind(current()) === "code" ? codeRoleLabel(current().agent) : roleLabel(current().agent)}
+            </span>
             <Show when={ws.kind(current()) !== "chat"}>
               <span class="status-item path" title={current().location.directory}>
                 {tidyPath(current().location.directory, ws.places()?.home)}

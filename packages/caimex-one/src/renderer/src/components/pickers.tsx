@@ -12,6 +12,37 @@ import { keys } from "../keys"
 
 const PROVIDERS: Record<string, string> = { caimex: "Caimex", anthropic: "Anthropic", openai: "OpenAI" }
 
+// Coding mode switcher for Code threads: crisp Build / Plan toggle instead of chat personas.
+export function CodeModePicker(props: { value: string | undefined; onPick: (id: string) => void }) {
+  const mode = () => (props.value === "plan" ? "plan" : "build")
+  return (
+    <div class="code-mode-toggle" role="radiogroup" aria-label="Coding mode">
+      <button
+        type="button"
+        role="radio"
+        aria-checked={mode() === "build"}
+        classList={{ active: mode() === "build" }}
+        title="Build: read, edit files, and run commands"
+        onClick={() => props.onPick("build")}
+      >
+        <Icon name="code" size={12} />
+        <span>Build</span>
+      </button>
+      <button
+        type="button"
+        role="radio"
+        aria-checked={mode() === "plan"}
+        classList={{ active: mode() === "plan" }}
+        title="Plan: read and plan without changing files"
+        onClick={() => props.onPick("plan")}
+      >
+        <Icon name="compass" size={12} />
+        <span>Plan</span>
+      </button>
+    </div>
+  )
+}
+
 // Who does the work.
 export function RolePicker(props: { ws: Workspace; value: string | undefined; onPick: (id: string) => void }) {
   const items = createMemo<MenuItem[]>(() =>

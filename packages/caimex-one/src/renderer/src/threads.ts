@@ -30,6 +30,12 @@ export function roleLabel(id: string | undefined) {
   return lookOf(id).name ?? nameFromID(id)
 }
 
+export function codeRoleLabel(id: string | undefined) {
+  if (!id || id === "build") return "Build"
+  if (id === "plan") return "Plan"
+  return roleLabel(id)
+}
+
 export const isBuiltInRole = (id: string) => id in ROLES
 
 export function roleHint(agent: Agent) {

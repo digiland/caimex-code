@@ -392,18 +392,25 @@ const opening = (text: string) =>
     .trim()
     .slice(0, 80)
 
-// Something the assistant said on the way, folded to its first line; a click opens it.
+// Something the assistant said on the way; kept calm and readable without clipping mid-word.
 function Aside(props: { text: string }) {
   const [open, setOpen] = createSignal(false)
+  const summary = () => props.text.replace(/\s+/g, " ").trim()
+  const expandable = () => props.text.includes("\n") || summary().length > 180
   return (
     <Show when={props.text.trim()}>
       <div class="aside" classList={{ open: open() }} data-ui="aside">
-        <button class="aside-line" aria-expanded={open()} onClick={() => setOpen(!open())}>
-          <Icon name="chat" size={12} />
-          <span class="truncate">{props.text.replace(/\s+/g, " ").trim()}</span>
-        </button>
-        <Show when={open()}>
-          <Markdown text={props.text} />
+        <Show
+          when={expandable()}
+          fallback={<p class="aside-note">{summary()}</p>}
+        >
+          <button class="aside-line" aria-expanded={open()} onClick={() => setOpen(!open())}>
+            <Icon name={open() ? "chevron" : "right"} size={11} />
+            <span class="aside-clamp">{summary()}</span>
+          </button>
+          <Show when={open()}>
+            <Markdown text={props.text} />
+          </Show>
         </Show>
       </div>
     </Show>
@@ -794,12 +801,18 @@ function summaryOf(part: ToolPart, home?: string, base?: string) {
 
 function WorkRun(props: { parts: (ToolPart | ReasoningPart)[]; live: boolean; home?: string; base?: string }) {
   const [open, setOpen] = createSignal<boolean>()
+  const [showAllLive, setShowAllLive] = createSignal(false)
   const tools = () => props.parts.filter((part): part is ToolPart => part.type === "tool")
-  // A few steps read fine as they are; a long stretch folds to one line once it's done.
-  const expanded = () => open() ?? (props.live || tools().length <= 3 || prefs.steps !== "all")
+  const thoughts = () =>
+    props.parts.filter((part): part is ReasoningPart => part.type === "reasoning" && !!part.text?.trim())
+  const visibleCount = () => tools().length + (prefs.showThinking ? thoughts().length : 0)
+  // Fold completed runs with 2+ steps to one crisp summary bar so the conversation stays readable.
+  const foldable = () => visibleCount() >= 2 && prefs.steps === "all"
+  const expanded = () => open() ?? (props.live || !foldable() || prefs.steps !== "all")
   const counts = () => {
     const tally = new Map<Tier, number>()
     for (const tool of tools()) tally.set(tierOf(tool.name), (tally.get(tierOf(tool.name)) ?? 0) + 1)
+    if (prefs.showThinking && thoughts().length > 0) tally.set("think", thoughts().length)
     return [...tally.entries()]
   }
   const took = () => {
@@ -810,7 +823,6 @@ function WorkRun(props: { parts: (ToolPart | ReasoningPart)[]; live: boolean; ho
     return times.length > 1 ? Math.max(...times) - Math.min(...times) : 0
   }
   const failed = () => tools().filter((tool) => tool.state.status === "error").length
-  const foldable = () => tools().length > 3 && prefs.steps === "all"
   // Settings → "Steps it shows".
   // A secret request is waiting on the person, so it always shows.
   const asking = (part: ToolPart | ReasoningPart) =>
@@ -826,19 +838,25 @@ function WorkRun(props: { parts: (ToolPart | ReasoningPart)[]; live: boolean; ho
       : prefs.steps === "problems" && !props.live
         ? props.parts.filter((part) => asking(part) || (part.type === "tool" && part.state.status === "error"))
         : props.parts
+  const LIVE_TAIL = 4
+  const liveTrimmed = () => props.live && !showAllLive() && shown().length > LIVE_TAIL
+  const rendered = () => (liveTrimmed() ? shown().slice(-LIVE_TAIL) : shown())
+  const skippedLive = () => (liveTrimmed() ? shown().length - LIVE_TAIL : 0)
 
   return (
     <Show
       when={
         !hidden() &&
-        (tools().length > 0 || props.live || props.parts.some((part) => part.type === "reasoning" && part.text?.trim()))
+        (tools().length > 0 || props.live || thoughts().length > 0)
       }
     >
       <div class="work" data-ui="work">
         <Show when={foldable() && !props.live}>
           <button class="work-summary" onClick={() => setOpen(!expanded())}>
             <Icon name={expanded() ? "chevron" : "right"} size={12} />
-            <span class="work-count">{tools().length} steps</span>
+            <span class="work-count">
+              {visibleCount()} {visibleCount() === 1 ? "step" : "steps"}
+            </span>
             <For each={counts()}>
               {([tier, count]) => (
                 <span class="work-tally">
@@ -857,7 +875,15 @@ function WorkRun(props: { parts: (ToolPart | ReasoningPart)[]; live: boolean; ho
         </Show>
         <Show when={expanded()}>
           <div class="work-lines">
-            <For each={shown()}>
+            <Show when={skippedLive() > 0}>
+              <button class="work-earlier" onClick={() => setShowAllLive(true)}>
+                <Icon name="right" size={11} />
+                <span>
+                  Show {skippedLive()} earlier {skippedLive() === 1 ? "step" : "steps"}
+                </span>
+              </button>
+            </Show>
+            <For each={rendered()}>
               {(part) => (
                 <Show when={part.type === "tool"} fallback={<Thought part={part as ReasoningPart} />}>
                   <ToolLine part={part as ToolPart} home={props.home} base={props.base} />
