@@ -2,9 +2,8 @@ import { createMemo, createResource, createSignal, For, Match, Show, Switch } fr
 import type { GitInfo } from "../api"
 import { folderName, relativeTime, tidyPath } from "../format"
 import { Icon, type IconName } from "../icons"
-import { pickableRoles, roleLabel } from "../threads"
+import { pickableRoles } from "../threads"
 import type { Workspace } from "../workspace"
-import { Avatar } from "./agents-page"
 import { Composer } from "./composer"
 import { AccessPicker, ModelPicker, ProjectPicker, RolePicker } from "./pickers"
 import { local } from "../keys"
@@ -137,7 +136,6 @@ function greeting() {
 export function Home(props: {
   ws: Workspace
   onImages: () => void
-  onAgents: () => void
   onConnections: () => void
   onApprovals: () => void
   onMemory: () => void
@@ -164,19 +162,6 @@ export function Home(props: {
       .filter((session) => ws.kind(session) === "code" && !ws.isSide(session.id) && session.location.directory === dir)
       .sort((a, b) => b.time.updated - a.time.updated)
       .slice(0, 3)
-  })
-
-  const chatRoles = createMemo(() => {
-    const own = new Map(ws.ownAgents().map((agent) => [agent.id, agent]))
-    const available = pickableRoles(ws.catalog().agents)
-    // Custom agents first, then core work/chat roles (excluding plan on Chat).
-    const custom = available.filter((agent) => own.has(agent.id))
-    const builtIn = available.filter((agent) => !own.has(agent.id) && agent.id !== "plan")
-    return [...custom, ...builtIn].slice(0, 7).map((agent) => ({
-      id: agent.id,
-      description: agent.description,
-      color: own.get(agent.id)?.color,
-    }))
   })
 
   const starters = createMemo(() => (code() ? codeStarters(git.latest?.changed ?? 0) : CHAT_STARTERS))
@@ -317,8 +302,9 @@ export function Home(props: {
             <>
               <Show when={code()}>
                 <ProjectPicker ws={ws} />
+                {/* Roles are the Agents tab's people; a code thread still picks one. */}
+                <RolePicker ws={ws} value={ws.role()} onPick={ws.setRole} />
               </Show>
-              <RolePicker ws={ws} value={ws.role()} onPick={ws.setRole} />
               <ModelPicker ws={ws} value={ws.newModel()} onPick={ws.preferModel} />
               <AccessPicker ws={ws} value={ws.access()} onPick={ws.setAccess} />
             </>
@@ -342,29 +328,6 @@ export function Home(props: {
                 Use another account
               </button>
             </div>
-          </div>
-        </Show>
-
-        <Show when={!code() && chatRoles().length > 0}>
-          <div class="agent-strip">
-            <For each={chatRoles()}>
-              {(agent) => (
-                <button
-                  class="agent-chip"
-                  classList={{ current: (ws.role() ?? "build") === agent.id }}
-                  title={agent.description}
-                  style={{ "--agent": agent.color ?? "var(--line)" }}
-                  onClick={() => ws.setRole(agent.id)}
-                >
-                  <Avatar id={agent.id} color={agent.color} size={18} />
-                  <span>{roleLabel(agent.id)}</span>
-                </button>
-              )}
-            </For>
-            <button class="agent-chip add" onClick={props.onAgents}>
-              <Icon name="plus" size={12} />
-              <span>New agent</span>
-            </button>
           </div>
         </Show>
 

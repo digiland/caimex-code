@@ -403,7 +403,7 @@ export function Thread(props: {
                 >
                   <Icon name="waves" size={15} />
                 </button>
-                <Show when={!props.bare}>
+                <Show when={!props.bare && ws.tab() === "code"}>
                   <RolePicker
                     ws={ws}
                     value={props.session.agent}
