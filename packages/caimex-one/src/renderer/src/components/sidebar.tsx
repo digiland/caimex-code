@@ -178,7 +178,7 @@ export function Sidebar(props: {
               </button>
               <button class="sidebar-menu-row" onClick={() => props.onLibrary("scheduled")}>
                 <Icon name="clock" size={16} />
-                <span>Scheduled</span>
+                <span>Automations</span>
               </button>
               <button class="sidebar-menu-row" onClick={props.onApprovals}>
                 <Icon name="shield" size={16} />

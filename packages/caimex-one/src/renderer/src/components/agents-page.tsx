@@ -1,9 +1,9 @@
 import { createMemo, createResource, createSignal, For, Match, onCleanup, Show, Switch, type JSX } from "solid-js"
-import { ACCESS, accessOf, rulesFor, type Access } from "../access"
+import { ACCESS, accessLabel, accessOf, rulesFor, type Access } from "../access"
 import type { Agent, OwnAgent, Session } from "../api"
 import { faceOf, isOwnAgent, portraitURL, reachOf, reachRules, withoutReach, type Reach } from "../avatars"
 import { matches, relativeTime } from "../format"
-import { Icon } from "../icons"
+import { Icon, type IconName } from "../icons"
 import { lookOf, nameFromID } from "../looks"
 import { pickableRoles, roleHint, roleLabel } from "../threads"
 import type { Workspace } from "../workspace"
@@ -30,7 +30,60 @@ export function Avatar(props: { id: string; color?: string; size?: number; busy?
 
 const displayName = (id: string) => (isOwnAgent(id) ? (lookOf(id).name ?? nameFromID(id)) : roleLabel(id))
 
-export type AgentRow = { agent: Agent; latest?: Session; count: number; color?: string }
+export type AgentRow = { agent: Agent; latest?: Session; count: number; color?: string; custom: boolean }
+
+type AgentStarter = { title: string; about: string; text: string; icon: IconName }
+
+const ROLE_STARTERS: Record<string, AgentStarter[]> = {
+  build: [
+    { title: "Solve a task", about: "Work through files, scripts or commands", text: "Help me with ", icon: "wrench" },
+    { title: "Create a visual", about: "Chart, diagram, poster or layout", text: "Design ", icon: "brush" },
+    { title: "Run an autonomous goal", about: "Keep going until a target is met", text: "/goal ", icon: "flag" },
+    { title: "Summarise a document", about: "Extract key decisions & actions", text: "Summarise ", icon: "file" },
+  ],
+  plan: [
+    { title: "Design an architecture", about: "Trade-offs, risks & step-by-step plan", text: "Help me design ", icon: "compass" },
+    { title: "Break down a project", about: "Milestones, dependencies & open questions", text: "Break down this project: ", icon: "book" },
+    { title: "Compare approaches", about: "Evaluate options side by side", text: "Compare approaches for ", icon: "scale" },
+    { title: "Review a proposal", about: "Find gaps, edge cases & blind spots", text: "Review this plan and find gaps: ", icon: "search" },
+  ],
+  research: [
+    { title: "Write a cited report", about: "Search broadly and cross-check primary sources", text: "/research ", icon: "search" },
+    { title: "One-page executive brief", about: "500 words on a company, product or market", text: "/brief ", icon: "file" },
+    { title: "Side-by-side comparison", about: "Criteria table + trade-offs & recommendation", text: "/compare ", icon: "scale" },
+    { title: "Verify facts & claims", about: "Check figures, dates and original sources", text: "Verify these claims with primary sources: ", icon: "check" },
+  ],
+  analyst: [
+    { title: "Analyse a dataset", about: "Inspect columns, compute with scripts & report", text: "/analyse ", icon: "chart" },
+    { title: "Reconcile figures", about: "Check totals, gaps, outliers & duplicates", text: "Reconcile and spot-check ", icon: "check" },
+    { title: "Build a visual chart", about: "Turn numbers into an inline interactive chart", text: "Analyse and chart ", icon: "spark" },
+    { title: "Explain a trend", about: "Break down drivers & period-over-period shifts", text: "Explain what is driving ", icon: "compass" },
+  ],
+  writer: [
+    { title: "Draft an email or memo", about: "Plain words, clear asks, house style", text: "/draft ", icon: "pen" },
+    { title: "Weekly status report", about: "Compile progress, blockers & next week", text: "/weekly-report ", icon: "clock" },
+    { title: "Summarise for execs", about: "5 bullets, key details & implied decisions", text: "/summarise ", icon: "file" },
+    { title: "Tighten & edit a draft", about: "Sharpen clarity, tone and structure", text: "Edit this draft so it is clearer and shorter:\n\n", icon: "spark" },
+  ],
+  ops: [
+    { title: "Investigate an incident", about: "Correlate logs, timelines & root causes", text: "/incident ", icon: "shield" },
+    { title: "Digest logs or alarms", about: "Group by signature, count & flag what matters", text: "/digest ", icon: "chart" },
+    { title: "Draft a post-mortem", about: "Timeline, impact, root cause & follow-ups", text: "Write an incident summary for ", icon: "file" },
+    { title: "Triage a noisy alert", about: "Check what changed and rank likely causes", text: "Help me triage this alert: ", icon: "wrench" },
+  ],
+}
+
+function startersFor(row: AgentRow): AgentStarter[] {
+  const preset = ROLE_STARTERS[row.agent.id]
+  if (preset) return preset
+  const name = displayName(row.agent.id)
+  return [
+    { title: "Start a task", about: `Hand work directly to ${name}`, text: "", icon: "spark" },
+    { title: "Brainstorm ideas", about: "Explore angles, options and trade-offs", text: "Let's brainstorm ", icon: "bulb" },
+    { title: "Review my work", about: "Get specific feedback and concrete fixes", text: "Review this and tell me how to improve it:\n\n", icon: "check" },
+    { title: "Set an ongoing goal", about: "Keep working until the outcome is ready", text: "/goal ", icon: "flag" },
+  ]
+}
 
 export function agentRows(ws: Workspace): AgentRow[] {
   const own = new Map(ws.ownAgents().map((agent) => [agent.id, agent]))
@@ -43,7 +96,13 @@ export function agentRows(ws: Workspace): AgentRow[] {
         (best, session) => (!best || session.time.updated > best.time.updated ? session : best),
         undefined,
       )
-      return { agent, latest, count: threads.length, color: own.get(agent.id)?.color }
+      return {
+        agent,
+        latest,
+        count: threads.length,
+        color: own.get(agent.id)?.color,
+        custom: own.has(agent.id),
+      }
     })
     .sort((a, b) => (b.latest?.time.updated ?? 0) - (a.latest?.time.updated ?? 0))
 }
@@ -57,6 +116,48 @@ export function AgentList(props: { ws: Workspace; onNew: () => void }) {
       (row) => !query() || matches(`${displayName(row.agent.id)} ${row.agent.description ?? ""}`, query()),
     ),
   )
+  const customRows = createMemo(() => rows().filter((row) => row.custom))
+  const builtInRows = createMemo(() => rows().filter((row) => !row.custom))
+
+  const ContactRow = (item: { row: AgentRow }) => {
+    const row = () => item.row
+    const waiting = () => !!row().latest && ws.waiting().has(row().latest!.id)
+    const busy = () => !!row().latest && ws.busy(row().latest!.id)
+    const unread = () => !!row().latest && ws.unread().has(row().latest!.id)
+    return (
+      <button
+        class="contact"
+        data-ui="thread-row"
+        classList={{ current: ws.agentFocus() === row().agent.id }}
+        onClick={() => ws.focusAgent(row().agent.id)}
+      >
+        <Avatar id={row().agent.id} color={row().color} busy={busy()} />
+        <span class="contact-text">
+          <span class="contact-top">
+            <span class="contact-name">{displayName(row().agent.id)}</span>
+            <span class="contact-meta">
+              <Show when={row().count > 0}>
+                <span class="contact-count">{row().count}</span>
+              </Show>
+              <span class="contact-time">{row().latest ? relativeTime(row().latest!.time.updated) : ""}</span>
+            </span>
+          </span>
+          <span class="contact-bottom">
+            <span class="contact-preview">
+              <Switch fallback={row().latest ? ws.threadTitle(row().latest!.id) : roleHint(row().agent)}>
+                <Match when={waiting()}>Needs your answer</Match>
+                <Match when={busy()}>Working…</Match>
+              </Switch>
+            </span>
+            <Show when={waiting() || unread()}>
+              <span class="contact-badge" classList={{ alert: waiting() }} />
+            </Show>
+          </span>
+        </span>
+      </button>
+    )
+  }
+
   return (
     <>
       <div class="sidebar-head">
@@ -70,40 +171,17 @@ export function AgentList(props: { ws: Workspace; onNew: () => void }) {
         </label>
       </div>
       <nav class="threads" data-ui="thread-list">
-        <For each={rows()}>
-          {(row) => {
-            const waiting = () => !!row.latest && ws.waiting().has(row.latest.id)
-            const busy = () => !!row.latest && ws.busy(row.latest.id)
-            const unread = () => !!row.latest && ws.unread().has(row.latest.id)
-            return (
-              <button
-                class="contact"
-                data-ui="thread-row"
-                classList={{ current: ws.agentFocus() === row.agent.id }}
-                onClick={() => ws.focusAgent(row.agent.id)}
-              >
-                <Avatar id={row.agent.id} color={row.color} busy={busy()} />
-                <span class="contact-text">
-                  <span class="contact-top">
-                    <span class="contact-name">{displayName(row.agent.id)}</span>
-                    <span class="contact-time">{row.latest ? relativeTime(row.latest.time.updated) : ""}</span>
-                  </span>
-                  <span class="contact-bottom">
-                    <span class="contact-preview">
-                      <Switch fallback={row.latest ? ws.threadTitle(row.latest.id) : roleHint(row.agent)}>
-                        <Match when={waiting()}>Needs your answer</Match>
-                        <Match when={busy()}>Working…</Match>
-                      </Switch>
-                    </span>
-                    <Show when={waiting() || unread()}>
-                      <span class="contact-badge" classList={{ alert: waiting() }} />
-                    </Show>
-                  </span>
-                </span>
-              </button>
-            )
-          }}
-        </For>
+        <Show when={customRows().length > 0}>
+          <div class="agent-group-label">Your agents</div>
+          <For each={customRows()}>{(row) => <ContactRow row={row} />}</For>
+        </Show>
+        <Show when={builtInRows().length > 0}>
+          <div class="agent-group-label">{customRows().length > 0 ? "Built-in specialists" : "Specialists"}</div>
+          <For each={builtInRows()}>{(row) => <ContactRow row={row} />}</For>
+        </Show>
+        <Show when={rows().length === 0}>
+          <p class="empty">No matching agents.</p>
+        </Show>
       </nav>
     </>
   )
@@ -114,7 +192,7 @@ export function AgentStage(props: {
   ws: Workspace
   conversation: (session: Session) => JSX.Element
   // The composer for a new conversation with the agent in focus.
-  starter: () => JSX.Element
+  starter: (seed?: { text: string; at: number }) => JSX.Element
   onEdit: (agent: OwnAgent | undefined, base?: Agent) => void
   onNew: () => void
 }) {
@@ -195,7 +273,17 @@ export function AgentStage(props: {
                 <Icon name="person" />
               </button>
             </header>
-            <Show when={open()} fallback={<AgentIntro row={current()} composer={props.starter()} />}>
+            <Show
+              when={open()}
+              fallback={
+                <AgentIntro
+                  ws={ws}
+                  row={current()}
+                  starter={props.starter}
+                  onEdit={props.onEdit}
+                />
+              }
+            >
               {(session) => props.conversation(session())}
             </Show>
           </div>
@@ -208,14 +296,102 @@ export function AgentStage(props: {
   )
 }
 
-// A new conversation with the agent: who it is, a few ways to start, and the composer.
-function AgentIntro(props: { row: AgentRow; composer: JSX.Element }) {
+// A new conversation with the agent: who it is, capabilities, tailored ways to start, and the composer.
+function AgentIntro(props: {
+  ws: Workspace
+  row: AgentRow
+  starter: (seed?: { text: string; at: number }) => JSX.Element
+  onEdit: (agent: OwnAgent | undefined, base?: Agent) => void
+}) {
+  const ws = props.ws
+  const [seed, setSeed] = createSignal<{ text: string; at: number }>()
+  const own = createMemo(() => ws.ownAgents().find((agent) => agent.id === props.row.agent.id))
+  const access = () => (own() ? accessOf({ permissions: withoutReach(own()!.permissions) }) : ws.access())
+  const modelLabel = () => {
+    const pinned = own()?.model
+    if (pinned) return pinned.split("/").at(-1)!
+    const def = ws.newModel()
+    return (ws.modelOf(def)?.name ?? def?.id ?? "Default model").split("/").at(-1)!
+  }
+  const recent = createMemo(() =>
+    ws.sessions.list
+      .filter((session) => (session.agent ?? "build") === props.row.agent.id && !ws.isSide(session.id))
+      .sort((a, b) => b.time.updated - a.time.updated)
+      .slice(0, 3),
+  )
+
   return (
     <div class="agent-intro">
-      <Avatar id={props.row.agent.id} color={props.row.color} size={72} />
-      <h2>{displayName(props.row.agent.id)}</h2>
-      <p>{roleHint(props.row.agent)}</p>
-      <div class="agent-intro-composer">{props.composer}</div>
+      <div class="agent-intro-inner">
+        <div class="agent-intro-hero">
+          <Avatar id={props.row.agent.id} color={props.row.color} size={68} />
+          <h2>{displayName(props.row.agent.id)}</h2>
+          <p class="agent-intro-bio">{roleHint(props.row.agent)}</p>
+          <div class="agent-cap-strip">
+            <span class="meta-pill">
+              <Icon name="spark" size={12} />
+              {modelLabel()}
+            </span>
+            <span class="meta-pill">
+              <Icon name="shield" size={12} />
+              {accessLabel(access())}
+            </span>
+            <Show when={own()}>
+              <span class="meta-pill custom">Custom agent</span>
+            </Show>
+            <button
+              class="meta-pill action"
+              onClick={() => props.onEdit(own(), own() ? undefined : props.row.agent)}
+            >
+              <Icon name="pen" size={11} />
+              {own() ? "Edit" : "Customise"}
+            </button>
+          </div>
+        </div>
+
+        <div class="agent-intro-composer">{props.starter(seed())}</div>
+
+        <div class="agent-starters">
+          <For each={startersFor(props.row)}>
+            {(item) => (
+              <button
+                class="home-card compact"
+                onClick={() => setSeed({ text: item.text, at: Date.now() })}
+              >
+                <span class="home-card-icon" style={{ "--accent": faceOf(props.row.agent.id, props.row.color).color }}>
+                  <Icon name={item.icon} size={14} />
+                </span>
+                <span class="home-card-body">
+                  <span class="home-card-title">{item.title}</span>
+                  <span class="home-card-about">{item.about}</span>
+                </span>
+              </button>
+            )}
+          </For>
+        </div>
+
+        <Show when={recent().length > 0}>
+          <section class="home-recent agent-recent">
+            <div class="home-recent-head">
+              <span>Recent with {displayName(props.row.agent.id)}</span>
+            </div>
+            <div class="home-recent-list">
+              <For each={recent()}>
+                {(session) => (
+                  <button class="home-recent-row" onClick={() => ws.select(session.id)}>
+                    <span
+                      class="home-recent-dot"
+                      classList={{ waiting: ws.waiting().has(session.id), busy: ws.busy(session.id) }}
+                    />
+                    <span class="truncate">{ws.threadTitle(session.id)}</span>
+                    <span class="home-recent-time">{relativeTime(session.time.updated)}</span>
+                  </button>
+                )}
+              </For>
+            </div>
+          </section>
+        </Show>
+      </div>
     </div>
   )
 }
@@ -270,22 +446,36 @@ function Profile(props: {
   return (
     <aside class="agent-profile" data-ui="agent-profile">
       <div class="profile-top">
-        <Avatar id={id()} color={props.row.color} size={84} />
+        <Avatar id={id()} color={props.row.color} size={80} />
         <h2>{displayName(id())}</h2>
         <p>{roleHint(props.row.agent)}</p>
-        <Show
-          when={own()}
-          fallback={
-            <button class="button" onClick={() => props.onEdit(undefined, props.row.agent)}>
-              Make my own version
+        <div class="profile-top-actions">
+          <Show when={props.open}>
+            <button class="button primary" onClick={() => ws.select("new")}>
+              New chat
             </button>
-          }
-        >
-          <button class="button" onClick={() => props.onEdit(own())}>
-            Edit personality
-          </button>
-        </Show>
+          </Show>
+          <Show
+            when={own()}
+            fallback={
+              <button class="button" onClick={() => props.onEdit(undefined, props.row.agent)}>
+                Customise
+              </button>
+            }
+          >
+            <button class="button" onClick={() => props.onEdit(own())}>
+              Edit personality
+            </button>
+          </Show>
+        </div>
       </div>
+
+      <Show when={own()?.model}>
+        <section class="profile-section">
+          <h3>Pinned model</h3>
+          <span class="meta-pill">{own()!.model!.split("/").at(-1)}</span>
+        </section>
+      </Show>
 
       <Show when={own()?.system}>
         <section class="profile-section">

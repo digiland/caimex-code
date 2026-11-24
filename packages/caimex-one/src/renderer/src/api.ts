@@ -88,6 +88,7 @@ declare global {
       places: {
         info(): Promise<Places>
         newTask(name: string): Promise<string>
+        gitInfo(directory: string): Promise<GitInfo>
       }
       notify(input: { title: string; body: string; sessionID: string }): void
       studio: {
@@ -194,6 +195,7 @@ export type ThemeState = { active: CustomTheme | null; themes: CustomTheme[] }
 // Where threads live: the shared folder for threads given none, and the root that
 // holds one folder per work task.
 export type Places = { chat: string; work: string; home: string }
+export type GitInfo = { isGit: boolean; branch?: string; changed: number; staged: number; untracked: number }
 
 export type DiffFile = {
   file: string
@@ -458,35 +460,50 @@ export type Skill = {
   location?: string
   content?: string
 }
-// A schedule as the service keeps it (packages/schema/src/schedule.ts). Times are ms.
-export type ScheduleWhen =
-  | { type: "in"; in: string; tz?: string }
+// An automation as the service keeps it (OpenCode 2.4 / Caimex 2.4.1, packages/schema/src/automation.ts).
+// Supports schedule triggers (at, every, cron) and reactive MCP event triggers, plus
+// prompt, shell command, and Code Mode script actions.
+export type AutomationTrigger =
   | { type: "at"; at: string; tz?: string }
   | { type: "every"; every: string; tz?: string }
   | { type: "cron"; cron: string; tz?: string }
-export type ScheduleInfo = {
+  | { type: "event"; server: string; event: string; args?: Record<string, unknown> }
+export type AutomationAction =
+  | { type: "prompt"; prompt: string; to?: { session: string } | { subagent: string } }
+  | { type: "code"; code: string; args?: unknown }
+  | { type: "shell"; command: string; cwd?: string }
+export type AutomationInfo = {
   id: string
+  name: string
+  projectID: string
+  // The thread that created it, if any.
   sessionID?: string
-  name?: string
-  when: ScheduleWhen
+  directory: string
+  trigger: AutomationTrigger
   tz: string
-  action: { type: "prompt"; prompt: string }
+  action: AutomationAction
+  expires?: number
   status: "active" | "paused" | "done"
   nextDueAt?: number
-  endsAt?: number
-  remainingRuns?: number
   runCount: number
-  lastFiredAt?: number
-  lastOutcome?: "fired" | "late" | "checked" | "expired" | "skipped" | "disabled" | "failed"
+  lastRunAt?: number
+  lastOutcome?: "fired" | "late" | "skipped" | "disabled" | "failed" | "expired"
   lastOutput?: string
+  state?: unknown
   time: { created: number; updated: number }
 }
-export type ScheduleRequest = {
-  name?: string
-  when?: { in: string; tz?: string } | { at: string; tz?: string } | { every: string; tz?: string } | { cron: string; tz?: string }
-  ends?: { after?: string; at?: string; times?: number }
-  prompt: string
+export type AutomationRequest = {
+  name: string
+  trigger: Exclude<AutomationTrigger, { type: "event" }>
+  action:
+    | { type: "prompt"; prompt: string; to?: { session: string } | { subagent: string } }
+    | { type: "code"; code: string; args?: unknown }
+    | { type: "shell"; command: string; cwd?: string }
+  expires?: string
 }
+// The thread a prompt automation talks to.
+export const automationThread = (job: AutomationInfo) =>
+  job.action.type === "prompt" && job.action.to && "session" in job.action.to ? job.action.to.session : job.sessionID
 export type Reference = {
   name: string
   path: string
@@ -767,14 +784,14 @@ export function createApi(connection: Extract<Connection, { ok: true }>) {
       ).data.id,
     interrupt: (sessionID: string) => send(`/api/session/${sessionID}/interrupt`),
 
-    // Scheduled work, on the service's own scheduler (experimental.schedules).
-    schedules: (sessionID?: string) =>
-      data<ScheduleInfo[]>("/api/experimental/schedule", sessionID ? { sessionID } : undefined),
-    createSchedule: async (input: ScheduleRequest & { sessionID: string }) =>
-      ((await post("/api/experimental/schedule", input)) as { data: ScheduleInfo }).data,
-    pauseSchedule: (id: string) => send(`/api/experimental/schedule/${id}/pause`),
-    resumeSchedule: (id: string) => send(`/api/experimental/schedule/${id}/resume`),
-    removeSchedule: (id: string) => remove(`/api/experimental/schedule/${id}`),
+    // Automations, on the service's automation engine (experimental.automations).
+    automations: (sessionID?: string) =>
+      data<AutomationInfo[]>("/api/experimental/automation", sessionID ? { sessionID } : undefined),
+    createAutomation: async (input: AutomationRequest & { sessionID?: string; directory?: string }) =>
+      ((await post("/api/experimental/automation", input)) as { data: AutomationInfo }).data,
+    pauseAutomation: (id: string) => send(`/api/experimental/automation/${id}/pause`),
+    resumeAutomation: (id: string) => send(`/api/experimental/automation/${id}/resume`),
+    removeAutomation: (id: string) => remove(`/api/experimental/automation/${id}`),
     // Condense the history so a long session can keep going instead of running out
     // of window. The daemon does the summarising; this just asks for it.
     compact: (sessionID: string) => send(`/api/session/${sessionID}/compact`, {}),

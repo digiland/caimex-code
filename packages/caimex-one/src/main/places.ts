@@ -1,7 +1,51 @@
+import { execFile } from "node:child_process"
 import { existsSync, mkdirSync } from "node:fs"
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { isAbsolute, join } from "node:path"
+import { promisify } from "node:util"
 import { ipcMain } from "electron"
+
+const exec = promisify(execFile)
+
+export type GitInfo = {
+  isGit: boolean
+  branch?: string
+  changed: number
+  staged: number
+  untracked: number
+}
+
+async function gitInfo(directory: string): Promise<GitInfo> {
+  if (!isAbsolute(directory) || !existsSync(directory)) return { isGit: false, changed: 0, staged: 0, untracked: 0 }
+  try {
+    const { stdout } = await exec("git", ["status", "--porcelain=v1", "-b"], {
+      cwd: directory,
+      timeout: 2000,
+      maxBuffer: 1024 * 1024,
+      windowsHide: true,
+    })
+    const lines = stdout.split(/\r?\n/).filter(Boolean)
+    const head = lines[0]?.startsWith("## ") ? lines[0].slice(3) : ""
+    const branch = head.split("...")[0].replace(/^No commits yet on /, "").trim() || undefined
+    let changed = 0
+    let staged = 0
+    let untracked = 0
+    for (const line of lines.slice(1)) {
+      if (line.startsWith("??")) {
+        untracked += 1
+        changed += 1
+        continue
+      }
+      const x = line[0]
+      const y = line[1]
+      if (x && x !== " ") staged += 1
+      if ((x && x !== " ") || (y && y !== " ")) changed += 1
+    }
+    return { isGit: true, branch, changed, staged, untracked }
+  } catch {
+    return { isGit: false, changed: 0, staged: 0, untracked: 0 }
+  }
+}
 
 // Every thread is a daemon session, and a session needs a folder. A thread that was
 // given none lives in one shared scratch folder; a work task gets its own folder under
@@ -37,4 +81,7 @@ export function registerPlaces() {
     return { chat: chatRoot(), work: workRoot(), home: homedir() }
   })
   ipcMain.handle("places:newTask", (_event, name: unknown) => newTask(typeof name === "string" ? name : "task"))
+  ipcMain.handle("places:gitInfo", (_event, directory: unknown) =>
+    typeof directory === "string" ? gitInfo(directory) : { isGit: false, changed: 0, staged: 0, untracked: 0 },
+  )
 }

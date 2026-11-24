@@ -268,6 +268,8 @@ function Shell(props: { api: Api; reconnect: () => void }) {
                         onImages={() => void openStudio()}
                         onAgents={() => editAgent({})}
                         onConnections={() => setLibraryOpen(true, "connections")}
+                        onApprovals={() => setApprovalsOpen(true)}
+                        onMemory={() => setLibraryOpen(true, "memory")}
                       />
                     </>
                   }
@@ -309,11 +311,12 @@ function Shell(props: { api: Api; reconnect: () => void }) {
                 ws={ws}
                 onNew={() => editAgent({})}
                 onEdit={(agent, base) => editAgent({ agent, base })}
-                starter={() => (
+                starter={(seed) => (
                   <Composer
                     draftKey={`agent-${ws.agentFocus()}`}
                     busy={ws.starting()}
                     placeholder={`Message ${nameOf(ws.agentFocus() ?? "build")}`}
+                    seed={seed}
                     suggest={ws.suggest(() => ws.places()?.chat)}
                     onSend={(text, files) => ws.start(text, files)}
                     onStop={() => {}}

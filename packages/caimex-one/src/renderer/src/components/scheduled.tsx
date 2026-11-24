@@ -1,30 +1,36 @@
 import { createMemo, createResource, createSignal, For, Match, Show, Switch } from "solid-js"
-import type { ScheduleInfo, ScheduleRequest } from "../api"
+import { automationThread, type AutomationInfo, type AutomationRequest } from "../api"
 import { relativeTime } from "../format"
 import { Icon } from "../icons"
 import { pickableRoles, roleLabel } from "../threads"
 import type { Workspace } from "../workspace"
 
-// Library → Scheduled. Work the assistant does on its own at set times: a morning brief,
-// a check every few hours, a weekly report. Each job is one thread in its own folder; every
-// run is a new turn in it, so you can open the thread, read what it did and reply. Jobs run
-// on the service's scheduler, so they keep running with this window closed, while the Mac
-// is awake. Nobody is there to approve anything during a run, so a job's thread is marked
-// unattended: whatever would need your OK is refused, and the reply says what was skipped.
+// Library → Automations (OpenCode 2.4 / Caimex 2.4.1).
+// Runs on the service's automation engine (`experimental.automations`):
+// - Triggers: scheduled (once, every, daily, weekdays, weekly, cron) OR reactive MCP events.
+// - Actions: Prompt (into an ongoing thread or subagent), Shell command, or Code Mode JS
+//   script with access to connected MCP tools and persisted state across runs.
 
 const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 
-// Added to every job's instructions, so a run that finds something says so out loud.
+// Added to prompt automations so a run that finds something notifies you.
 const NOTIFY =
   "\n\nThis runs on a schedule while I may be away. If something needs my attention, send me a notification with the notify tool; if nothing does, don't."
 const shown = (prompt: string) => prompt.replace(NOTIFY, "")
 
 type Kind = "once" | "every" | "daily" | "weekdays" | "weekly" | "cron"
+type ActionKind = "prompt" | "shell" | "code"
 type ApprovalMode = "hold" | "deny"
+type Filter = "all" | "scheduled" | "events" | "scripts"
+
 type Draft = {
   name: string
+  actionKind: ActionKind
   prompt: string
+  command: string
+  code: string
+  codeArgs: string
   role: string
   kind: Kind
   time: string
@@ -38,12 +44,14 @@ type Draft = {
   timeoutMinutes: string
 }
 
-const STARTERS: { label: string; about: string; draft: Partial<Draft> }[] = [
+const STARTERS: { label: string; about: string; badge: string; draft: Partial<Draft> }[] = [
   {
     label: "Morning brief",
     about: "Weekdays at 8: what needs you today",
+    badge: "Prompt",
     draft: {
       name: "Morning brief",
+      actionKind: "prompt",
       kind: "weekdays",
       time: "08:00",
       role: "research",
@@ -54,8 +62,10 @@ const STARTERS: { label: string; about: string; draft: Partial<Draft> }[] = [
   {
     label: "Keep an eye on something",
     about: "Every 3 hours, speaks only when it matters",
+    badge: "Prompt",
     draft: {
       name: "Keep an eye on",
+      actionKind: "prompt",
       kind: "every",
       every: 3,
       unit: "hours",
@@ -65,23 +75,45 @@ const STARTERS: { label: string; about: string; draft: Partial<Draft> }[] = [
     },
   },
   {
-    label: "Weekly report",
-    about: "Fridays at 4: a summary of the week",
+    label: "Shell health check",
+    about: "Run a local shell command on a schedule",
+    badge: "Shell",
     draft: {
-      name: "Weekly report",
-      kind: "weekly",
-      day: 5,
-      time: "16:00",
-      role: "writer",
-      prompt:
-        "Write my weekly report: what got done this week, what is still open, and what is next week. Use what you can find in my connections and in this folder, and save it as a file in reports/.",
+      name: "Shell health check",
+      actionKind: "shell",
+      kind: "every",
+      every: 1,
+      unit: "hours",
+      command: "echo \"Checked at $(date)\"",
+    },
+  },
+  {
+    label: "MCP Code Mode watcher",
+    about: "Zero-token JS script calling MCP tools, waking AI only on change",
+    badge: "Code",
+    draft: {
+      name: "MCP Code Mode watcher",
+      actionKind: "code",
+      kind: "every",
+      every: 15,
+      unit: "minutes",
+      code: [
+        "// Receives input = { state, now, runs, args } and connected MCP tools via tools.<server>.<tool>(...)",
+        "// Return { state, send?: { prompt }, done?: boolean }. Omit `send` to stay silent at zero token cost.",
+        "const prev = state?.lastChecked ?? 0",
+        "return { state: { lastChecked: now } }",
+      ].join("\n"),
     },
   },
 ]
 
 const blank = (): Draft => ({
   name: "",
+  actionKind: "prompt",
   prompt: "",
+  command: "",
+  code: "",
+  codeArgs: "",
   role: "",
   kind: "daily",
   time: "08:00",
@@ -95,38 +127,41 @@ const blank = (): Draft => ({
   timeoutMinutes: "",
 })
 
-function whenOf(draft: Draft): ScheduleRequest["when"] {
+function triggerOf(draft: Draft): AutomationRequest["trigger"] {
   const [hour, minute] = draft.time.split(":").map((part) => Number(part) || 0)
   const tz = ZONE
   switch (draft.kind) {
     case "once":
-      return { at: draft.at, tz }
+      return { type: "at", at: draft.at, tz }
     case "every":
-      return { every: `${Math.max(1, draft.every)} ${draft.unit}`, tz }
+      return { type: "every", every: `${Math.max(1, draft.every)} ${draft.unit}`, tz }
     case "daily":
-      return { cron: `${minute} ${hour} * * *`, tz }
+      return { type: "cron", cron: `${minute} ${hour} * * *`, tz }
     case "weekdays":
-      return { cron: `${minute} ${hour} * * 1-5`, tz }
+      return { type: "cron", cron: `${minute} ${hour} * * 1-5`, tz }
     case "weekly":
-      return { cron: `${minute} ${hour} * * ${draft.day}`, tz }
+      return { type: "cron", cron: `${minute} ${hour} * * ${draft.day}`, tz }
     case "cron":
-      return { cron: draft.cron.trim(), tz }
+      return { type: "cron", cron: draft.cron.trim(), tz }
   }
 }
 
 const pad = (value: string) => value.padStart(2, "0")
 const clock = (hour: string, minute: string) => `${pad(hour)}:${pad(minute)}`
 
-// The schedule in words, for the ones this page makes; anything else shows as written.
-export function describeWhen(when: ScheduleInfo["when"]) {
-  if (when.type === "every") {
-    const [count, unit] = when.every.split(" ")
-    return count === "1" ? `Every ${unit.replace(/s$/, "")}` : `Every ${when.every}`
+export function describeTrigger(trigger: AutomationInfo["trigger"]) {
+  if (trigger.type === "event") return `On ${trigger.server} · ${trigger.event}`
+  if (trigger.type === "every") {
+    const [count, unit] = trigger.every.split(" ")
+    return count === "1" ? `Every ${unit.replace(/s$/, "")}` : `Every ${trigger.every}`
   }
-  if (when.type === "in") return `Once, ${when.in} after it was made`
-  if (when.type === "at") return `Once, ${new Date(when.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`
-  const match = /^(\d+) (\d+) \* \* (\*|1-5|[0-6])$/.exec(when.cron.trim())
-  if (!match) return `On the schedule ${when.cron}`
+  if (trigger.type === "at") {
+    const parsed = new Date(trigger.at)
+    if (!Number.isFinite(parsed.getTime())) return `Once, ${trigger.at}`
+    return `Once, ${parsed.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`
+  }
+  const match = /^(\d+) (\d+) \* \* (\*|1-5|[0-6])$/.exec(trigger.cron.trim())
+  if (!match) return `Cron ${trigger.cron}`
   const [, minute, hour, days] = match
   const at = clock(hour, minute)
   if (days === "*") return `Every day at ${at}`
@@ -144,33 +179,48 @@ function upcoming(ms: number) {
   return date.toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
 }
 
-const OUTCOMES: Record<NonNullable<ScheduleInfo["lastOutcome"]>, string> = {
+const OUTCOMES: Record<NonNullable<AutomationInfo["lastOutcome"]>, string> = {
   fired: "ran",
   late: "ran late (the Mac was asleep or busy)",
-  checked: "checked, nothing to do",
   expired: "ended",
   skipped: "skipped",
-  disabled: "skipped: scheduled work was off",
+  disabled: "skipped: automations were off",
   failed: "failed",
 }
 
-export function Scheduled(props: { ws: Workspace; onOpen: (sessionID: string) => void }) {
+function summaryOf(job: AutomationInfo) {
+  if (job.action.type === "prompt") return shown(job.action.prompt)
+  if (job.action.type === "shell") return job.action.command
+  return job.action.code
+}
+
+function actionLabel(action: AutomationInfo["action"]) {
+  if (action.type === "code") return "Code Mode"
+  if (action.type === "shell") return "Shell"
+  if (action.to && "subagent" in action.to) return `Prompt · ${action.to.subagent}`
+  return "Prompt"
+}
+
+export function Scheduled(props: { ws: Workspace; onOpen: (sessionID: string) => void; onClose?: () => void }) {
   const ws = props.ws
   const api = () => ws.api()
   const [enabled, { refetch: recheck }] = createResource(() => window.caimex.schedules.enabled())
   const [jobs, { refetch }] = createResource(
     () => enabled() === true,
-    async (on) => (on ? api().schedules() : []),
+    async (on) => (on ? api().automations() : []),
   )
   const [draft, setDraft] = createSignal<Draft>()
+  const [filter, setFilter] = createSignal<Filter>("all")
+  const [expanded, setExpanded] = createSignal<string>()
   const [busy, setBusy] = createSignal(false)
   const [error, setError] = createSignal<string>()
   const [ran, setRan] = createSignal<string>()
 
   const roles = createMemo(() => pickableRoles(ws.catalog().agents))
-  const titleOf = (job: ScheduleInfo) =>
-    job.name || (job.sessionID ? ws.threadTitle(job.sessionID) : undefined) || "Scheduled job"
-  const list = createMemo(() =>
+  const titleOf = (job: AutomationInfo) =>
+    job.name || (automationThread(job) ? ws.threadTitle(automationThread(job)!) : undefined) || "Automation"
+
+  const all = createMemo(() =>
     [...(jobs.error ? [] : (jobs.latest ?? []))].sort(
       (a, b) =>
         (a.status === "done" ? 1 : 0) - (b.status === "done" ? 1 : 0) ||
@@ -178,15 +228,22 @@ export function Scheduled(props: { ws: Workspace; onOpen: (sessionID: string) =>
     ),
   )
 
+  const list = createMemo(() => {
+    const mode = filter()
+    if (mode === "events") return all().filter((job) => job.trigger.type === "event")
+    if (mode === "scheduled") return all().filter((job) => job.trigger.type !== "event")
+    if (mode === "scripts") return all().filter((job) => job.action.type === "code" || job.action.type === "shell")
+    return all()
+  })
+
   async function enable() {
     setBusy(true)
     setError(undefined)
     try {
       await window.caimex.schedules.enable()
       await recheck()
-      // The service picks the setting up from its config file a moment later.
       for (let attempt = 0; attempt < 10; attempt++) {
-        if (await api().schedules().then(() => true, () => false)) break
+        if (await api().automations().then(() => true, () => false)) break
         await new Promise((resolve) => setTimeout(resolve, 500))
       }
       await refetch()
@@ -204,27 +261,39 @@ export function Scheduled(props: { ws: Workspace; onOpen: (sessionID: string) =>
     if (!roleIDs.includes(next.role)) next.role = roleIDs.includes("research") ? "research" : (roleIDs[0] ?? "")
     setDraft(next)
   }
-  const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((current) => current && { ...current, [key]: value })
+  const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
+    setDraft((current) => current && { ...current, [key]: value })
 
-  const jobMeta = (job: ScheduleInfo) => {
-    if (!job.sessionID) return undefined
-    const session = ws.sessions.list.find((item) => item.id === job.sessionID)
-    return (session?.metadata as { caimexJob?: { approvalMode?: ApprovalMode; maxCostUsd?: number; timeoutMs?: number } } | undefined)
-      ?.caimexJob
+  const jobMeta = (job: AutomationInfo) => {
+    const thread = automationThread(job)
+    if (!thread) return undefined
+    const session = ws.sessions.list.find((item) => item.id === thread)
+    return (
+      session?.metadata as { caimexJob?: { approvalMode?: ApprovalMode; maxCostUsd?: number; timeoutMs?: number } } | undefined
+    )?.caimexJob
   }
 
   const problem = () => {
     const current = draft()
     if (!current) return
-    if (!current.name.trim()) return "Give the job a name."
-    if (!current.prompt.trim()) return "Say what it should do."
+    if (!current.name.trim()) return "Give the automation a name."
+    if (current.actionKind === "prompt" && !current.prompt.trim()) return "Say what it should do."
+    if (current.actionKind === "shell" && !current.command.trim()) return "Enter a shell command to run."
+    if (current.actionKind === "code" && !current.code.trim()) return "Enter a Code Mode JavaScript script."
+    if (current.actionKind === "code" && current.codeArgs.trim()) {
+      try {
+        JSON.parse(current.codeArgs)
+      } catch {
+        return "Script args must be valid JSON."
+      }
+    }
     if (current.kind === "once" && !current.at) return "Pick when it should run."
     if (current.kind === "cron" && current.cron.trim().split(/\s+/).length !== 5) return "A cron schedule has five parts."
-    if (current.maxCostUsd.trim()) {
+    if (current.actionKind === "prompt" && current.maxCostUsd.trim()) {
       const cost = Number(current.maxCostUsd)
       if (!Number.isFinite(cost) || cost <= 0) return "Max spend must be a positive dollar amount."
     }
-    if (current.timeoutMinutes.trim()) {
+    if (current.actionKind === "prompt" && current.timeoutMinutes.trim()) {
       const minutes = Number(current.timeoutMinutes)
       if (!Number.isFinite(minutes) || minutes <= 0) return "Max run time must be a positive number of minutes."
     }
@@ -256,11 +325,23 @@ export function Scheduled(props: { ws: Workspace; onOpen: (sessionID: string) =>
           },
         },
       })
-      await api().createSchedule({
+
+      const action: AutomationRequest["action"] =
+        current.actionKind === "shell"
+          ? { type: "shell", command: current.command.trim(), cwd: directory }
+          : current.actionKind === "code"
+            ? {
+                type: "code",
+                code: current.code.trim(),
+                ...(current.codeArgs.trim() ? { args: JSON.parse(current.codeArgs) } : {}),
+              }
+            : { type: "prompt", prompt: current.prompt.trim() + NOTIFY }
+
+      await api().createAutomation({
         sessionID: session.id,
         name: current.name.trim(),
-        when: whenOf(current),
-        prompt: current.prompt.trim() + NOTIFY,
+        trigger: triggerOf(current),
+        action,
       })
       setDraft(undefined)
       await refetch()
@@ -271,14 +352,37 @@ export function Scheduled(props: { ws: Workspace; onOpen: (sessionID: string) =>
     }
   }
 
-  async function act(job: ScheduleInfo, action: "pause" | "resume" | "remove" | "run") {
+  async function watchMcpEvent() {
+    setBusy(true)
     setError(undefined)
     try {
-      if (action === "pause") await api().pauseSchedule(job.id)
-      if (action === "resume") await api().resumeSchedule(job.id)
-      if (action === "remove") await api().removeSchedule(job.id)
-      if (action === "run" && job.sessionID) {
-        await api().prompt(job.sessionID, job.action.prompt, [], "steer")
+      const directory = await window.caimex.places.newTask("MCP Event Automation")
+      const session = await api().createSession({
+        directory,
+        model: ws.newModel(),
+        title: "Create MCP event automation",
+      })
+      await api().prompt(
+        session.id,
+        "I want to create a reactive automation that listens to an MCP server event (using the automation tool). Check which MCP servers are connected and advertise events, then ask me which event and action (prompt, shell command, or Code Mode script) I want to set up.",
+      )
+      props.onOpen(session.id)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function act(job: AutomationInfo, action: "pause" | "resume" | "remove" | "run") {
+    setError(undefined)
+    try {
+      if (action === "pause") await api().pauseAutomation(job.id)
+      if (action === "resume") await api().resumeAutomation(job.id)
+      if (action === "remove") await api().removeAutomation(job.id)
+      const thread = automationThread(job)
+      if (action === "run" && thread && job.action.type === "prompt") {
+        await api().prompt(thread, job.action.prompt, [], "steer")
         setRan(job.id)
         setTimeout(() => setRan((id) => (id === job.id ? undefined : id)), 4000)
       }
@@ -293,39 +397,108 @@ export function Scheduled(props: { ws: Workspace; onOpen: (sessionID: string) =>
       <Switch>
         <Match when={enabled() === false}>
           <section class="lib-group">
-            <h3>Scheduled work</h3>
+            <h3>Automations</h3>
             <p class="lib-hint">
-              Let the assistant work at set times while you get on with other things: a brief every morning, a check every
-              few hours that only speaks up when something changed, a report every Friday. Jobs keep running with this
-              window closed, as long as the Mac is awake.
+              Run prompts, shell commands, or zero-token Code Mode scripts on a schedule—or react automatically to MCP
+              server events. Automations keep running with this window closed while the Mac is awake.
             </p>
             <button class="button primary" disabled={busy()} onClick={() => void enable()}>
-              {busy() ? "Turning on…" : "Turn on scheduled work"}
+              {busy() ? "Turning on…" : "Turn on automations"}
             </button>
           </section>
         </Match>
         <Match when={draft()}>
           {(current) => (
             <section class="lib-group schedule-form">
-              <h3>{current().name.trim() || "New scheduled job"}</h3>
+              <h3>{current().name.trim() || "New automation"}</h3>
               <label class="form-row">
                 <span>Name</span>
                 <input
                   class="field"
                   value={current().name}
-                  placeholder="Morning brief, Watch the bank, Friday report…"
+                  placeholder="Morning brief, Health check, MCP watcher…"
                   onInput={(event) => set("name", event.currentTarget.value)}
                 />
               </label>
-              <label class="form-row tall">
-                <span>What it should do each time</span>
-                <textarea
-                  class="field"
-                  value={current().prompt}
-                  placeholder="Write it as you would ask in a chat. Say what to do when there is nothing to report."
-                  onInput={(event) => set("prompt", event.currentTarget.value)}
-                />
-              </label>
+
+              <div class="form-row">
+                <span>Action type</span>
+                <div class="filters" role="radiogroup" aria-label="Action type">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={current().actionKind === "prompt"}
+                    aria-selected={current().actionKind === "prompt"}
+                    onClick={() => set("actionKind", "prompt")}
+                  >
+                    Prompt
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={current().actionKind === "shell"}
+                    aria-selected={current().actionKind === "shell"}
+                    onClick={() => set("actionKind", "shell")}
+                  >
+                    Shell command
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={current().actionKind === "code"}
+                    aria-selected={current().actionKind === "code"}
+                    onClick={() => set("actionKind", "code")}
+                  >
+                    Code Mode script
+                  </button>
+                </div>
+              </div>
+
+              <Switch>
+                <Match when={current().actionKind === "prompt"}>
+                  <label class="form-row tall">
+                    <span>What it should do each time</span>
+                    <textarea
+                      class="field"
+                      value={current().prompt}
+                      placeholder="Write it as you would ask in a chat. Say what to do when there is nothing to report."
+                      onInput={(event) => set("prompt", event.currentTarget.value)}
+                    />
+                  </label>
+                </Match>
+                <Match when={current().actionKind === "shell"}>
+                  <label class="form-row tall">
+                    <span>Shell command</span>
+                    <textarea
+                      class="field mono-field"
+                      value={current().command}
+                      placeholder="e.g. curl -sf https://api.caimex.ai/health || echo 'down'"
+                      onInput={(event) => set("command", event.currentTarget.value)}
+                    />
+                  </label>
+                </Match>
+                <Match when={current().actionKind === "code"}>
+                  <label class="form-row tall">
+                    <span>Code Mode JavaScript (zero model tokens; access MCP via tools.*)</span>
+                    <textarea
+                      class="field mono-field"
+                      value={current().code}
+                      placeholder={"// input = { state, now, runs, args }\nreturn { state: { checked: now } }"}
+                      onInput={(event) => set("code", event.currentTarget.value)}
+                    />
+                  </label>
+                  <label class="form-row">
+                    <span>Static args JSON (optional)</span>
+                    <input
+                      class="field mono-field"
+                      value={current().codeArgs}
+                      placeholder='{"threshold": 5}'
+                      onInput={(event) => set("codeArgs", event.currentTarget.value)}
+                    />
+                  </label>
+                </Match>
+              </Switch>
+
               <div class="schedule-when">
                 <label class="form-row">
                   <span>When</span>
@@ -364,224 +537,316 @@ export function Scheduled(props: { ws: Workspace; onOpen: (sessionID: string) =>
                         class="field"
                         type="number"
                         min="1"
+                        max="999"
                         value={current().every}
                         onInput={(event) => set("every", Number(event.currentTarget.value))}
                       />
                     </label>
                     <label class="form-row">
-                      <span>&nbsp;</span>
-                      <select class="field" value={current().unit} onChange={(event) => set("unit", event.currentTarget.value as Draft["unit"])}>
-                        <option value="minutes">minutes</option>
-                        <option value="hours">hours</option>
-                        <option value="days">days</option>
+                      <span>Unit</span>
+                      <select
+                        class="field"
+                        value={current().unit}
+                        onChange={(event) => set("unit", event.currentTarget.value as Draft["unit"])}
+                      >
+                        <option value="minutes">Minutes</option>
+                        <option value="hours">Hours</option>
+                        <option value="days">Days</option>
                       </select>
                     </label>
                   </Match>
                   <Match when={current().kind === "once"}>
                     <label class="form-row">
-                      <span>On</span>
-                      <input class="field" type="datetime-local" value={current().at} onInput={(event) => set("at", event.currentTarget.value)} />
+                      <span>Date and time</span>
+                      <input
+                        class="field"
+                        type="datetime-local"
+                        value={current().at}
+                        onInput={(event) => set("at", event.currentTarget.value)}
+                      />
                     </label>
                   </Match>
                   <Match when={current().kind === "cron"}>
                     <label class="form-row">
-                      <span>Minute hour day month weekday</span>
-                      <input class="field" value={current().cron} onInput={(event) => set("cron", event.currentTarget.value)} />
+                      <span>Cron (min hour day month weekday)</span>
+                      <input
+                        class="field"
+                        value={current().cron}
+                        placeholder="0 8 * * 1-5"
+                        onInput={(event) => set("cron", event.currentTarget.value)}
+                      />
                     </label>
                   </Match>
                 </Switch>
-                <label class="form-row">
-                  <span>Who does it</span>
-                  <select class="field" value={current().role} onChange={(event) => set("role", event.currentTarget.value)}>
-                    <For each={roles()}>{(agent) => <option value={agent.id}>{roleLabel(agent.id)}</option>}</For>
-                  </select>
-                </label>
+                <Show when={current().actionKind === "prompt"}>
+                  <label class="form-row">
+                    <span>Who does it</span>
+                    <select class="field" value={current().role} onChange={(event) => set("role", event.currentTarget.value)}>
+                      <For each={roles()}>{(agent) => <option value={agent.id}>{roleLabel(agent.id)}</option>}</For>
+                    </select>
+                  </label>
+                </Show>
               </div>
-              <div class="form-row">
-                <span>When approval is needed</span>
-                <div class="filters" role="radiogroup" aria-label="When approval is needed">
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={current().approvalMode === "hold"}
-                    aria-selected={current().approvalMode === "hold"}
-                    onClick={() => set("approvalMode", "hold")}
-                  >
-                    Hold for my approval
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={current().approvalMode === "deny"}
-                    aria-selected={current().approvalMode === "deny"}
-                    onClick={() => set("approvalMode", "deny")}
-                  >
-                    Refuse automatically
-                  </button>
+
+              <Show when={current().actionKind === "prompt"}>
+                <div class="form-row">
+                  <span>When approval is needed</span>
+                  <div class="filters" role="radiogroup" aria-label="When approval is needed">
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={current().approvalMode === "hold"}
+                      aria-selected={current().approvalMode === "hold"}
+                      onClick={() => set("approvalMode", "hold")}
+                    >
+                      Hold for my approval
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={current().approvalMode === "deny"}
+                      aria-selected={current().approvalMode === "deny"}
+                      onClick={() => set("approvalMode", "deny")}
+                    >
+                      Refuse automatically
+                    </button>
+                  </div>
                 </div>
-              </div>
-              <div class="schedule-when">
-                <label class="form-row">
-                  <span>Max spend per run (USD, optional)</span>
-                  <input
-                    class="field"
-                    type="number"
-                    min="0.01"
-                    step="0.25"
-                    placeholder="e.g. 1.00"
-                    value={current().maxCostUsd}
-                    onInput={(event) => set("maxCostUsd", event.currentTarget.value)}
-                  />
-                </label>
-                <label class="form-row">
-                  <span>Max run time (minutes, optional)</span>
-                  <input
-                    class="field"
-                    type="number"
-                    min="1"
-                    step="1"
-                    placeholder="e.g. 15"
-                    value={current().timeoutMinutes}
-                    onInput={(event) => set("timeoutMinutes", event.currentTarget.value)}
-                  />
-                </label>
-              </div>
+                <div class="schedule-when">
+                  <label class="form-row">
+                    <span>Max spend per run (USD, optional)</span>
+                    <input
+                      class="field"
+                      type="number"
+                      min="0.01"
+                      step="0.25"
+                      placeholder="e.g. 1.00"
+                      value={current().maxCostUsd}
+                      onInput={(event) => set("maxCostUsd", event.currentTarget.value)}
+                    />
+                  </label>
+                  <label class="form-row">
+                    <span>Max run time (minutes, optional)</span>
+                    <input
+                      class="field"
+                      type="number"
+                      min="1"
+                      step="1"
+                      placeholder="e.g. 15"
+                      value={current().timeoutMinutes}
+                      onInput={(event) => set("timeoutMinutes", event.currentTarget.value)}
+                    />
+                  </label>
+                </div>
+              </Show>
+
               <p class="lib-hint">
                 Times are {ZONE}.{" "}
-                {current().approvalMode === "hold"
-                  ? "When a step needs your OK, the run pauses and appears in Approvals."
-                  : "Anything that would need your OK is refused automatically, and the reply says what was skipped."}
+                <Switch>
+                  <Match when={current().actionKind === "code"}>
+                    Code Mode runs confined JavaScript with no model call and returns optional state or a prompt to wake its thread.
+                  </Match>
+                  <Match when={current().actionKind === "shell"}>
+                    Runs the shell command directly in the automation's folder on each trigger.
+                  </Match>
+                  <Match when={current().approvalMode === "hold"}>
+                    When a step needs your OK, the run pauses and appears in Approvals.
+                  </Match>
+                  <Match when={true}>
+                    Anything that would need your OK is refused automatically, and the reply says what was skipped.
+                  </Match>
+                </Switch>
               </p>
               <Show when={error()}>
                 <p class="lib-error">{error()}</p>
               </Show>
-              <div class="dialog-actions spread">
-                <span class="lib-hint">{problem() ?? ""}</span>
-                <span class="actions">
-                  <button class="button quiet" onClick={() => setDraft(undefined)}>
-                    Cancel
-                  </button>
-                  <button class="button primary" disabled={busy() || !!problem()} onClick={() => void save()}>
-                    {busy() ? "Saving…" : "Schedule it"}
-                  </button>
-                </span>
+              <div class="actions">
+                <button class="button primary" disabled={busy() || !!problem()} title={problem()} onClick={() => void save()}>
+                  {busy() ? "Saving…" : "Save automation"}
+                </button>
+                <button class="button quiet" disabled={busy()} onClick={() => setDraft(undefined)}>
+                  Cancel
+                </button>
               </div>
             </section>
           )}
         </Match>
-        <Match when={enabled()}>
-          <div class="history-tools">
-            <span class="lib-hint">Runs while the Mac is awake, with this window open or closed.</span>
-            <span class="spacer" />
-            <button class="button primary" onClick={() => start()}>
-              <Icon name="plus" size={13} /> New job
-            </button>
+        <Match when={true}>
+          <div class="schedule-bar">
+            <div>
+              <h3>Automations</h3>
+              <p class="lib-hint">
+                Prompts, shell commands, and Code Mode scripts running on schedules or MCP events.
+              </p>
+            </div>
+            <div class="schedule-bar-actions">
+              <button class="button quiet" disabled={busy()} onClick={() => void watchMcpEvent()} title="Ask an agent to subscribe to an MCP server event">
+                <Icon name="plug" size={13} />
+                Watch MCP event
+              </button>
+              <button class="button primary" onClick={() => start()}>
+                New automation
+              </button>
+            </div>
           </div>
-          <Show when={error()}>
-            <p class="lib-error">{error()}</p>
+
+          <Show when={all().length > 0}>
+            <div class="filters auto-filters" role="tablist">
+              {(
+                [
+                  ["all", `All (${all().length})`],
+                  ["scheduled", "Scheduled"],
+                  ["events", "MCP Events"],
+                  ["scripts", "Code & Shell"],
+                ] as [Filter, string][]
+              ).map(([id, label]) => (
+                <button role="tab" aria-selected={filter() === id} onClick={() => setFilter(id)}>
+                  {label}
+                </button>
+              ))}
+            </div>
           </Show>
-          <Show when={jobs.error}>
-            <p class="lib-hint">
-              The service didn't list its jobs ({String((jobs.error as Error)?.message ?? jobs.error)}). Scheduled work
-              needs the Caimex service that comes with this app.
+
+          <Show when={error() || jobs.error}>
+            <p class="lib-error">
+              {error() ||
+                "The background service didn't list automations. Make sure Caimex 2.4+ is running and experimental.automations is on."}
             </p>
           </Show>
-          <For
-            each={list()}
-            fallback={
-              <Show when={!jobs.loading && !jobs.error}>
-                <section class="lib-group">
-                  <p class="lib-hint">Nothing scheduled yet. Start from one of these, or make your own.</p>
-                  <div class="starters">
-                    <For each={STARTERS}>
-                      {(starter) => (
-                        <button class="starter" onClick={() => start(starter.draft)}>
-                          <Icon name="clock" size={15} />
-                          <span>
-                            <strong>{starter.label}</strong>
-                            <span>{starter.about}</span>
-                          </span>
-                        </button>
-                      )}
-                    </For>
-                  </div>
-                </section>
-              </Show>
-            }
-          >
-            {(job) => (
-              <div class="history-item schedule-item" classList={{ paused: job.status !== "active" }}>
-                <div class="schedule-head">
-                  <Icon name="clock" size={14} />
-                  <strong class="truncate">{titleOf(job)}</strong>
-                  <Show when={jobMeta(job)}>
-                    {(meta) => (
-                      <span class="schedule-badge">
-                        {meta().approvalMode === "hold" ? "Holds approvals" : "Auto-refuse"}
-                        {meta().maxCostUsd ? ` · $${meta().maxCostUsd!.toFixed(2)}` : ""}
-                        {meta().timeoutMs ? ` · ${Math.max(1, Math.round(meta().timeoutMs! / 60_000))}m` : ""}
+
+          <Show when={!jobs.loading && !all().length && !jobs.error}>
+            <section class="lib-group">
+              <h4>Start from a template</h4>
+              <div class="starters">
+                <For each={STARTERS}>
+                  {(starter) => (
+                    <button class="starter" onClick={() => start(starter.draft)}>
+                      <span class="starter-top">
+                        <strong>{starter.label}</strong>
+                        <span class="schedule-badge">{starter.badge}</span>
                       </span>
-                    )}
-                  </Show>
-                  <span class="spacer" />
-                  <Show when={job.sessionID}>
-                    <button class="ghost" title="Open its thread" onClick={() => props.onOpen(job.sessionID!)}>
-                      Open
+                      <span>{starter.about}</span>
                     </button>
-                  </Show>
-                  <Show when={job.status !== "done"}>
-                    <button class="ghost" title="Run it now, outside its schedule" onClick={() => void act(job, "run")}>
-                      {ran() === job.id ? "Started" : "Run now"}
-                    </button>
-                  </Show>
-                  <Show when={job.status === "active"}>
-                    <button class="ghost" title="Pause" onClick={() => void act(job, "pause")}>
-                      <Icon name="pause" size={13} />
-                    </button>
-                  </Show>
-                  <Show when={job.status === "paused"}>
-                    <button class="ghost" title="Resume" onClick={() => void act(job, "resume")}>
-                      <Icon name="play" size={13} />
-                    </button>
-                  </Show>
-                  <button
-                    class="ghost"
-                    title="Delete the schedule (its thread stays)"
-                    onClick={() =>
-                      ws.confirm({
-                        title: `Delete “${titleOf(job)}”?`,
-                        body: "It stops running. Its thread and everything it made stay where they are.",
-                        action: "Delete",
-                        danger: true,
-                        run: () => void act(job, "remove"),
-                      })
-                    }
-                  >
-                    <Icon name="close" size={13} />
-                  </button>
-                </div>
-                <p class="schedule-prompt">{shown(job.action.prompt)}</p>
-                <div class="history-meta">
-                  <span>{describeWhen(job.when)}</span>
-                  <span>
-                    {job.status === "paused"
-                      ? "Paused"
-                      : job.status === "done"
-                        ? "Finished"
-                        : job.nextDueAt
-                          ? `Next ${upcoming(job.nextDueAt)}`
-                          : ""}
-                  </span>
-                  <Show when={job.lastFiredAt}>
-                    <span classList={{ "schedule-failed": job.lastOutcome === "failed" }}>
-                      Last {OUTCOMES[job.lastOutcome ?? "fired"]} {relativeTime(job.lastFiredAt!)}
-                      {job.lastOutcome === "failed" && job.lastOutput ? `: ${job.lastOutput}` : ""}
-                    </span>
-                  </Show>
-                </div>
+                  )}
+                </For>
               </div>
-            )}
-          </For>
+            </section>
+          </Show>
+
+          <div class="schedule-list">
+            <For each={list()}>
+              {(job) => {
+                const thread = () => automationThread(job)
+                const isCodeOrShell = () => job.action.type === "code" || job.action.type === "shell"
+                const isOpen = () => expanded() === job.id
+                return (
+                  <div class="schedule-row" classList={{ paused: job.status !== "active" }}>
+                    <div class="schedule-head">
+                      <Icon
+                        name={job.trigger.type === "event" ? "plug" : job.action.type === "code" ? "code" : job.action.type === "shell" ? "wrench" : "clock"}
+                        size={14}
+                      />
+                      <strong class="truncate">{titleOf(job)}</strong>
+                      <span class="schedule-badge kind">{actionLabel(job.action)}</span>
+                      <Show when={job.trigger.type === "event"}>
+                        <span class="schedule-badge event">MCP Event</span>
+                      </Show>
+                      <Show when={jobMeta(job)}>
+                        {(meta) => (
+                          <span class="schedule-badge">
+                            {meta().approvalMode === "hold" ? "Holds approvals" : "Auto-refuse"}
+                            {meta().maxCostUsd ? ` · $${meta().maxCostUsd!.toFixed(2)}` : ""}
+                            {meta().timeoutMs ? ` · ${Math.max(1, Math.round(meta().timeoutMs! / 60_000))}m` : ""}
+                          </span>
+                        )}
+                      </Show>
+                      <span class="spacer" />
+                      <Show when={isCodeOrShell() || job.state !== undefined || job.lastOutput}>
+                        <button class="ghost" onClick={() => setExpanded(isOpen() ? undefined : job.id)}>
+                          {isOpen() ? "Hide" : "Inspect"}
+                        </button>
+                      </Show>
+                      <Show when={thread()}>
+                        {(id) => (
+                          <button class="ghost" title="Open its thread" onClick={() => props.onOpen(id())}>
+                            Open
+                          </button>
+                        )}
+                      </Show>
+                      <Show when={job.status !== "done" && job.action.type === "prompt" && thread()}>
+                        <button class="ghost" title="Run it now, outside its schedule" onClick={() => void act(job, "run")}>
+                          {ran() === job.id ? "Started" : "Run now"}
+                        </button>
+                      </Show>
+                      <Show when={job.status === "active"}>
+                        <button class="ghost" onClick={() => void act(job, "pause")}>
+                          Pause
+                        </button>
+                      </Show>
+                      <Show when={job.status === "paused"}>
+                        <button class="ghost" onClick={() => void act(job, "resume")}>
+                          Resume
+                        </button>
+                      </Show>
+                      <button class="ghost" title="Delete" onClick={() => void act(job, "remove")}>
+                        <Icon name="close" size={13} />
+                      </button>
+                    </div>
+                    <p class="schedule-prompt" classList={{ mono: isCodeOrShell() }}>
+                      {summaryOf(job)}
+                    </p>
+                    <Show when={isOpen()}>
+                      <div class="auto-details">
+                        <Show when={isCodeOrShell()}>
+                          <pre class="ask-what">{summaryOf(job)}</pre>
+                        </Show>
+                        <Show when={job.state !== undefined}>
+                          <div class="auto-detail-block">
+                            <span class="auto-detail-label">Persisted state</span>
+                            <pre class="ask-what">{JSON.stringify(job.state, null, 2)}</pre>
+                          </div>
+                        </Show>
+                        <Show when={job.lastOutput}>
+                          <div class="auto-detail-block">
+                            <span class="auto-detail-label">Last output</span>
+                            <pre class="ask-what">{job.lastOutput}</pre>
+                          </div>
+                        </Show>
+                      </div>
+                    </Show>
+                    <div class="history-meta">
+                      <span>{describeTrigger(job.trigger)}</span>
+                      <span>
+                        {job.status === "paused"
+                          ? "Paused"
+                          : job.status === "done"
+                            ? "Finished"
+                            : job.trigger.type === "event"
+                              ? "Listening"
+                              : job.nextDueAt
+                                ? `Next ${upcoming(job.nextDueAt)}`
+                                : ""}
+                      </span>
+                      <Show when={job.lastRunAt}>
+                        <span classList={{ "schedule-failed": job.lastOutcome === "failed" }}>
+                          Last {OUTCOMES[job.lastOutcome ?? "fired"]} {relativeTime(job.lastRunAt!)}
+                          {job.lastOutcome === "failed" && job.lastOutput ? `: ${job.lastOutput}` : ""}
+                        </span>
+                      </Show>
+                      <Show when={job.runCount > 0}>
+                        <span>
+                          {job.runCount} {job.runCount === 1 ? "run" : "runs"}
+                        </span>
+                      </Show>
+                    </div>
+                  </div>
+                )
+              }}
+            </For>
+          </div>
+          <Show when={all().length > 0 && list().length === 0}>
+            <p class="empty">No automations match this filter.</p>
+          </Show>
         </Match>
       </Switch>
     </div>

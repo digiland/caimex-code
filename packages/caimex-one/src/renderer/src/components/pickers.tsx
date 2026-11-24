@@ -1,6 +1,7 @@
-import { createMemo, Show } from "solid-js"
+import { createMemo } from "solid-js"
 import { ACCESS, accessLabel, type Access } from "../access"
 import type { ModelRef } from "../api"
+import { faceOf } from "../avatars"
 import { folderName, tidyPath } from "../format"
 import { Icon } from "../icons"
 import { contextLabel } from "../models"
@@ -21,9 +22,14 @@ export function RolePicker(props: { ws: Workspace; value: string | undefined; on
       checked: agent.id === (props.value ?? "build"),
     })),
   )
+  const color = () => {
+    const id = props.value ?? "build"
+    const own = props.ws.ownAgents().find((agent) => agent.id === id)
+    return faceOf(id, own?.color).color
+  }
   return (
     <Menu items={items()} onPick={props.onPick} side="up" title={keys("Who does the work (⌘⇧R)")} hook="role">
-      <Icon name="person" size={14} />
+      <span class="role-dot" style={{ background: color() }} />
       <span class="truncate">{roleLabel(props.value)}</span>
       <Icon name="chevron" size={11} class="caret" />
     </Menu>
@@ -86,10 +92,8 @@ export function AccessPicker(props: { ws: Workspace; value: Access; onPick: (acc
         })
       }}
     >
-      <Icon name="shield" size={14} />
-      <Show when={props.value !== "standard"}>
-        <span class="truncate">{accessLabel(props.value)}</span>
-      </Show>
+      <Icon name="shield" size={13} class={`access-icon ${props.value}`} />
+      <span class={`truncate access-text ${props.value}`}>{accessLabel(props.value)}</span>
     </Menu>
   )
 }

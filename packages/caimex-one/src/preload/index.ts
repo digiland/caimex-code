@@ -126,6 +126,7 @@ contextBridge.exposeInMainWorld("caimex", {
   places: {
     info: () => ipcRenderer.invoke("places:info"),
     newTask: (name: string) => ipcRenderer.invoke("places:newTask", name),
+    gitInfo: (directory: string) => ipcRenderer.invoke("places:gitInfo", directory),
   },
   studio: {
     allow: (directory: string) => ipcRenderer.invoke("preview:allow", directory),

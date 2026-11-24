@@ -15,7 +15,7 @@ const TABS: [LibraryTab, string][] = [
   ["connections", "Connections"],
   ["skills", "Skills"],
   ["memory", "Memory"],
-  ["scheduled", "Scheduled"],
+  ["scheduled", "Automations"],
 ]
 
 export function Library(props: {
