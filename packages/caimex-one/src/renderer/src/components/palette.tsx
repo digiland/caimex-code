@@ -1,4 +1,5 @@
 import { createMemo, createResource, createSignal, For, onMount, Show } from "solid-js"
+import { isOwnAgent } from "../avatars"
 import { matches, relativeTime } from "../format"
 import { Icon, type IconName } from "../icons"
 import { pickableRoles, roleLabel } from "../threads"
@@ -61,7 +62,9 @@ export function Palette(props: {
       )
       if (ws.busy(current.id))
         list.push({ id: "stop", label: "Stop this thread", icon: "stop", group: "Do", run: () => ws.stop(current.id) })
-      for (const agent of pickableRoles(ws.catalog().agents))
+      // A person's agents are reached through the Agents tab, so handing work over
+      // mid-thread offers the built-in roles only.
+      for (const agent of pickableRoles(ws.catalog().agents).filter((agent) => !isOwnAgent(agent.id)))
         if (agent.id !== (current.agent ?? "build"))
           list.push({
             id: `role:${agent.id}`,

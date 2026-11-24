@@ -7,7 +7,7 @@ import { Composer } from "./composer"
 import { FindBar } from "./find"
 import { Menu } from "./menu"
 import { GoalBar } from "./goal-bar"
-import { AccessPicker, CodeModePicker, ModelPicker, RolePicker } from "./pickers"
+import { AccessPicker, CodeModePicker, ModelPicker } from "./pickers"
 import { PermissionCard, QuestionCard } from "./requests"
 import { Transcript } from "./transcript"
 import { TurnRail } from "./turns"
@@ -403,22 +403,11 @@ export function Thread(props: {
                 >
                   <Icon name="waves" size={15} />
                 </button>
-                <Show when={!props.bare}>
-                  <Show
-                    when={kind() === "code"}
-                    fallback={
-                      <RolePicker
-                        ws={ws}
-                        value={props.session.agent}
-                        onPick={(agent) => void ws.setThreadRole(id(), agent)}
-                      />
-                    }
-                  >
-                    <CodeModePicker
-                      value={props.session.agent}
-                      onPick={(agent) => void ws.setThreadRole(id(), agent)}
-                    />
-                  </Show>
+                <Show when={!props.bare && kind() === "code"}>
+                  <CodeModePicker
+                    value={props.session.agent}
+                    onPick={(agent) => void ws.setThreadRole(id(), agent)}
+                  />
                 </Show>
                 <ModelPicker
                   ws={ws}

@@ -266,7 +266,6 @@ function Shell(props: { api: Api; reconnect: () => void }) {
                       <Home
                         ws={ws}
                         onImages={() => void openStudio()}
-                        onAgents={() => editAgent({})}
                         onConnections={() => setLibraryOpen(true, "connections")}
                         onApprovals={() => setApprovalsOpen(true)}
                         onMemory={() => setLibraryOpen(true, "memory")}

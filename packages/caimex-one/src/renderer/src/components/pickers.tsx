@@ -1,7 +1,7 @@
 import { createMemo } from "solid-js"
 import { ACCESS, accessLabel, type Access } from "../access"
 import type { ModelRef } from "../api"
-import { faceOf } from "../avatars"
+import { faceOf, isOwnAgent } from "../avatars"
 import { folderName, tidyPath } from "../format"
 import { Icon } from "../icons"
 import { contextLabel } from "../models"
@@ -46,12 +46,16 @@ export function CodeModePicker(props: { value: string | undefined; onPick: (id: 
 // Who does the work.
 export function RolePicker(props: { ws: Workspace; value: string | undefined; onPick: (id: string) => void }) {
   const items = createMemo<MenuItem[]>(() =>
-    pickableRoles(props.ws.catalog().agents).map((agent) => ({
-      id: agent.id,
-      label: roleLabel(agent.id),
-      detail: roleHint(agent),
-      checked: agent.id === (props.value ?? "build"),
-    })),
+    // A person's agents are reached through the Agents tab; a chat or code thread
+    // chooses between the built-in roles.
+    pickableRoles(props.ws.catalog().agents)
+      .filter((agent) => !isOwnAgent(agent.id))
+      .map((agent) => ({
+        id: agent.id,
+        label: roleLabel(agent.id),
+        detail: roleHint(agent),
+        checked: agent.id === (props.value ?? "build"),
+      })),
   )
   const color = () => {
     const id = props.value ?? "build"
