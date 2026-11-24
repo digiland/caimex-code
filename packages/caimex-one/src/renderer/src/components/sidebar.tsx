@@ -28,8 +28,10 @@ export function Sidebar(props: {
   onSettings: (section?: Section) => void
   onPalette: () => void
   onLibrary: (tab?: LibraryTab) => void
+  onApprovals: () => void
   onNewAgent: () => void
   onDelete: (session: Session) => void
+  updateReady?: { version: string }
 }) {
   const ws = props.ws
   const [query, setQuery] = createSignal("")
@@ -178,6 +180,13 @@ export function Sidebar(props: {
                 <Icon name="clock" size={16} />
                 <span>Scheduled</span>
               </button>
+              <button class="sidebar-menu-row" onClick={props.onApprovals}>
+                <Icon name="shield" size={16} />
+                <span>Approvals</span>
+                <Show when={ws.waiting().size > 0}>
+                  <span class="sidebar-badge">{ws.waiting().size}</span>
+                </Show>
+              </button>
             </nav>
             <Show when={searching()}>
               <label class="search">
@@ -286,6 +295,18 @@ export function Sidebar(props: {
         </>
       </Show>
 
+      <Show when={props.updateReady}>
+        {(ready) => (
+          <button
+            class="update-banner"
+            onClick={() => void window.caimex.update.install()}
+            title="Restart Caimex One to finish installing the update"
+          >
+            <Icon name="download" size={14} />
+            <span class="truncate">Update ready (v{ready().version}) — Restart</span>
+          </button>
+        )}
+      </Show>
       <div class="sidebar-foot">
         <button
           class="account-chip"

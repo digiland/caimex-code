@@ -20,13 +20,15 @@ they're with, the way a messaging app lists people.
 | Model accounts: Caimex, OpenAI (ChatGPT sign-in), xAI (SuperGrok), Anthropic, Google… | Library → Connections | service integrations |
 | Tools (MCP): browser, GitHub, Notion, Linear, Slack, Postgres, any server | Library → Connections | `mcp.servers` in the config, plus runtime add |
 | Skills, including ones it learned while working | Library → Skills | `save_skill` in caimex-work |
-| Memory: facts about you and its own notes, editable, off switch. Learned automatically after each message (and methods after long tasks), shown under the reply with Undo | Library → Memory; under each reply | `src/memory.ts`, `src/learn.ts` in caimex-work |
+| Memory: facts about you, its own notes, and per-folder project notes, editable with automatic cap consolidation and off switch. Learned automatically after each message (and methods after long tasks), shown under the reply with Undo | Library → Memory; under each reply | `src/memory.ts`, `src/learn.ts`, `src/recall.ts` in caimex-work |
+| Scheduled jobs & Approvals Inbox: recurring/one-off jobs with per-run spend caps, timeouts, hard-deny guardrails, and an Approvals Inbox for held requests | Library → Scheduled; sidebar → Approvals | service scheduler (`experimental.schedules`), `src/unattended.ts` in caimex-work, `components/approvals.tsx` |
+| Agent browser & terminal: embedded CDP browser tabs the agent can drive, plus a live PTY terminal | side panel → Browser / Terminal (⌘J) | `src/main/browser/*`, `@opencode/plugin-browser`, Ghostty web + `/api/pty` |
 | Goal: keep working until something is done | `/goal …`, bar above the composer | the service's goal plugin (falls back to the app on 2.2.0) |
 | Designs: posters, slides, social posts, rendered live, PNG/PDF export | side panel → Made (⌘J) | `design-studio` skill, `preview://`, Electron printToPDF |
 | Image studio: create/edit, styles, 1/2/4, history | image button in a thread | `/api/experimental/generate/image` |
-| Voice: Talk (turn by turn) and Live call (realtime, WebRTC) | mic in the composer (⌘⇧V) | caimex-voice plugin, `/api/experimental/voice/session` |
+| Voice & dictation: Talk (turn by turn), Live call (realtime, WebRTC), and optional system-wide dictation | mic in the composer (⌘⇧V); Settings → Dictation | caimex-voice plugin, `/api/experimental/voice/session`, `src/main/dictation.ts` |
 | Steer or hold messages while it works; access per thread | composer | the service inbox; session permissions |
-| Preferences: send key, notifications, thinking, defaults, theme, text size, voice | Settings (⌘,) | this app |
+| Preferences & auto-update: send key, notifications, thinking, defaults, theme, text size, voice, GitHub release auto-updater | Settings (⌘,) | this app, `src/main/updater.ts` |
 
 ## Run
 
@@ -167,5 +169,4 @@ export XDG_CONFIG_HOME=/tmp/one/config XDG_DATA_HOME=/tmp/one/data XDG_STATE_HOM
 
 ## Not built yet
 
-A release job and auto-update, scheduled tasks, the agent browser pane, a terminal,
-voice. Caimex Code (`packages/caimex-code-app`) has working versions of each to bring over.
+A dedicated CI release workflow for Caimex One (auto-update plumbing and GitHub publish config are in place), hosted cloud service sync (see [PLATFORM.md](./PLATFORM.md)).

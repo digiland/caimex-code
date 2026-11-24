@@ -358,15 +358,24 @@ export function registerDictation(input: {
 
   // ---- shortcuts ------------------------------------------------------------------
   let registered: string | undefined
+  let registeredPasteLast = false
   function bind() {
     if (registered) globalShortcut.unregister(registered)
     registered = undefined
+    if (registeredPasteLast) {
+      globalShortcut.unregister("Alt+Shift+V")
+      registeredPasteLast = false
+    }
     const shortcut = settings().shortcut
     // Inside Caimex One the window handles the shortcut itself (composer.tsx).
     if (!shortcut || !settings().everywhere) return { ok: true }
     try {
       if (globalShortcut.register(shortcut, toggle)) {
         registered = shortcut
+        // Paste the last dictation again (as Hex does).
+        registeredPasteLast = globalShortcut.register("Alt+Shift+V", () => {
+          if (last) void paste(last)
+        })
         return { ok: true }
       }
     } catch {
@@ -379,10 +388,6 @@ export function registerDictation(input: {
     if (!settings().everywhere) return
     // Made now and kept hidden, so the first dictation doesn't wait for it to load.
     hudWindow(input.loadHud)
-    // Paste the last dictation again (as Hex does).
-    globalShortcut.register("Alt+Shift+V", () => {
-      if (last) void paste(last)
-    })
   })
   app.on("will-quit", () => globalShortcut.unregisterAll())
 

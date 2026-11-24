@@ -14,7 +14,8 @@ import {
   protocol,
   shell,
 } from "electron"
-import { connect } from "./daemon"
+import { registerBrowser } from "./browser"
+import { connect, type Connection } from "./daemon"
 import { registerPlaces } from "./places"
 import { registerAgents } from "./agents"
 import { ensurePlugins } from "./plugins"
@@ -26,6 +27,7 @@ import { registerTools } from "./tools"
 import { registerSecrets } from "./secrets"
 import { registerDictation } from "./dictation"
 import { registerPermissions } from "./permissions"
+import { registerUpdates } from "./updater"
 
 // Set before ready so userData, the single-instance lock and the Dock label are this
 // app's own. Dev runs get a separate name so they never contend with an installed build.
@@ -142,15 +144,23 @@ function focusWindow() {
   window.focus()
 }
 
-ipcMain.handle("daemon:connect", () => {
+let currentConnection: Extract<Connection, { ok: true }> | undefined
+ipcMain.handle("daemon:connect", async () => {
   // A packaged app brings the work roles along; the service loads them when it starts.
   try {
     ensurePlugins()
   } catch (error) {
     console.warn("[plugins] could not register the bundled plugins", error)
   }
-  return connect()
+  const result = await connect()
+  if (result.ok) {
+    if (currentConnection && currentConnection.url !== result.url) browser.disposeAll()
+    currentConnection = result
+  }
+  return result
 })
+const browser = registerBrowser(() => window, () => currentConnection)
+app.on("before-quit", () => browser.disposeAll())
 registerPlaces()
 registerStudio()
 registerAgents()
@@ -159,6 +169,7 @@ registerFeedback()
 registerTools()
 registerSchedules()
 registerPermissions()
+registerUpdates(() => window)
 registerDictation({
   mainWindow: () => window,
   // The overlay is the same page, told by its hash to be the overlay.

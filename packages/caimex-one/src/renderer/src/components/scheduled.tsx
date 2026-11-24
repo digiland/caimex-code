@@ -21,6 +21,7 @@ const NOTIFY =
 const shown = (prompt: string) => prompt.replace(NOTIFY, "")
 
 type Kind = "once" | "every" | "daily" | "weekdays" | "weekly" | "cron"
+type ApprovalMode = "hold" | "deny"
 type Draft = {
   name: string
   prompt: string
@@ -32,6 +33,9 @@ type Draft = {
   unit: "minutes" | "hours" | "days"
   at: string
   cron: string
+  approvalMode: ApprovalMode
+  maxCostUsd: string
+  timeoutMinutes: string
 }
 
 const STARTERS: { label: string; about: string; draft: Partial<Draft> }[] = [
@@ -86,6 +90,9 @@ const blank = (): Draft => ({
   unit: "hours",
   at: "",
   cron: "0 8 * * 1-5",
+  approvalMode: "hold",
+  maxCostUsd: "",
+  timeoutMinutes: "",
 })
 
 function whenOf(draft: Draft): ScheduleRequest["when"] {
@@ -199,6 +206,13 @@ export function Scheduled(props: { ws: Workspace; onOpen: (sessionID: string) =>
   }
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((current) => current && { ...current, [key]: value })
 
+  const jobMeta = (job: ScheduleInfo) => {
+    if (!job.sessionID) return undefined
+    const session = ws.sessions.list.find((item) => item.id === job.sessionID)
+    return (session?.metadata as { caimexJob?: { approvalMode?: ApprovalMode; maxCostUsd?: number; timeoutMs?: number } } | undefined)
+      ?.caimexJob
+  }
+
   const problem = () => {
     const current = draft()
     if (!current) return
@@ -206,6 +220,14 @@ export function Scheduled(props: { ws: Workspace; onOpen: (sessionID: string) =>
     if (!current.prompt.trim()) return "Say what it should do."
     if (current.kind === "once" && !current.at) return "Pick when it should run."
     if (current.kind === "cron" && current.cron.trim().split(/\s+/).length !== 5) return "A cron schedule has five parts."
+    if (current.maxCostUsd.trim()) {
+      const cost = Number(current.maxCostUsd)
+      if (!Number.isFinite(cost) || cost <= 0) return "Max spend must be a positive dollar amount."
+    }
+    if (current.timeoutMinutes.trim()) {
+      const minutes = Number(current.timeoutMinutes)
+      if (!Number.isFinite(minutes) || minutes <= 0) return "Max run time must be a positive number of minutes."
+    }
   }
 
   async function save() {
@@ -214,13 +236,25 @@ export function Scheduled(props: { ws: Workspace; onOpen: (sessionID: string) =>
     setBusy(true)
     setError(undefined)
     try {
+      const cost = current.maxCostUsd.trim() ? Number(current.maxCostUsd) : undefined
+      const maxCostUsd = cost && Number.isFinite(cost) && cost > 0 ? cost : undefined
+      const minutes = current.timeoutMinutes.trim() ? Number(current.timeoutMinutes) : undefined
+      const timeoutMs = minutes && Number.isFinite(minutes) && minutes > 0 ? Math.round(minutes * 60_000) : undefined
       const directory = await window.caimex.places.newTask(current.name)
       const session = await api().createSession({
         directory,
         model: ws.newModel(),
         agent: current.role || undefined,
         title: current.name.trim(),
-        metadata: { caimexJob: { unattended: true } },
+        metadata: {
+          caimexJob: {
+            unattended: true,
+            approvalMode: current.approvalMode,
+            name: current.name.trim(),
+            ...(maxCostUsd ? { maxCostUsd } : {}),
+            ...(timeoutMs ? { timeoutMs } : {}),
+          },
+        },
       })
       await api().createSchedule({
         sessionID: session.id,
@@ -363,9 +397,60 @@ export function Scheduled(props: { ws: Workspace; onOpen: (sessionID: string) =>
                   </select>
                 </label>
               </div>
+              <div class="form-row">
+                <span>When approval is needed</span>
+                <div class="filters" role="radiogroup" aria-label="When approval is needed">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={current().approvalMode === "hold"}
+                    aria-selected={current().approvalMode === "hold"}
+                    onClick={() => set("approvalMode", "hold")}
+                  >
+                    Hold for my approval
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={current().approvalMode === "deny"}
+                    aria-selected={current().approvalMode === "deny"}
+                    onClick={() => set("approvalMode", "deny")}
+                  >
+                    Refuse automatically
+                  </button>
+                </div>
+              </div>
+              <div class="schedule-when">
+                <label class="form-row">
+                  <span>Max spend per run (USD, optional)</span>
+                  <input
+                    class="field"
+                    type="number"
+                    min="0.01"
+                    step="0.25"
+                    placeholder="e.g. 1.00"
+                    value={current().maxCostUsd}
+                    onInput={(event) => set("maxCostUsd", event.currentTarget.value)}
+                  />
+                </label>
+                <label class="form-row">
+                  <span>Max run time (minutes, optional)</span>
+                  <input
+                    class="field"
+                    type="number"
+                    min="1"
+                    step="1"
+                    placeholder="e.g. 15"
+                    value={current().timeoutMinutes}
+                    onInput={(event) => set("timeoutMinutes", event.currentTarget.value)}
+                  />
+                </label>
+              </div>
               <p class="lib-hint">
-                Times are {ZONE}. Nobody is there to approve anything during a run, so whatever would need your OK is
-                skipped, and the reply says what was left undone.
+                Times are {ZONE}.{" "}
+                {current().approvalMode === "hold"
+                  ? "When a step needs your OK, the run pauses and appears in Approvals."
+                  : "Anything that would need your OK is refused automatically, and the reply says what was skipped."}
               </p>
               <Show when={error()}>
                 <p class="lib-error">{error()}</p>
@@ -429,6 +514,15 @@ export function Scheduled(props: { ws: Workspace; onOpen: (sessionID: string) =>
                 <div class="schedule-head">
                   <Icon name="clock" size={14} />
                   <strong class="truncate">{titleOf(job)}</strong>
+                  <Show when={jobMeta(job)}>
+                    {(meta) => (
+                      <span class="schedule-badge">
+                        {meta().approvalMode === "hold" ? "Holds approvals" : "Auto-refuse"}
+                        {meta().maxCostUsd ? ` · $${meta().maxCostUsd!.toFixed(2)}` : ""}
+                        {meta().timeoutMs ? ` · ${Math.max(1, Math.round(meta().timeoutMs! / 60_000))}m` : ""}
+                      </span>
+                    )}
+                  </Show>
                   <span class="spacer" />
                   <Show when={job.sessionID}>
                     <button class="ghost" title="Open its thread" onClick={() => props.onOpen(job.sessionID!)}>

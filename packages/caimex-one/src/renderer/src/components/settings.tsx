@@ -12,7 +12,7 @@ import {
   type JSX,
 } from "solid-js"
 import { ACCESS } from "../access"
-import type { CustomTheme, PermissionState, Theme } from "../api"
+import type { CustomTheme, PermissionState, Theme, UpdateStatus } from "../api"
 import { Icon } from "../icons"
 import { DictationSettingsPage } from "./dictation-settings"
 import { RatingsSettingsPage, ToolsSettingsPage } from "./tools-settings"
@@ -754,10 +754,59 @@ function Account(props: { ws: Workspace; onConnections: () => void }) {
 
 function About(props: { ws: Workspace }) {
   const [app] = createResource(() => window.caimex.info())
+  const [ready, setReady] = createSignal<{ version: string }>()
+  const [check, setCheck] = createSignal<UpdateStatus>()
+
+  onMount(() => {
+    void window.caimex.update.state().then((value) => value && setReady(value))
+    onCleanup(window.caimex.update.onReady(setReady))
+  })
+
+  async function checkNow() {
+    setCheck({ status: "checking" })
+    const result = await window.caimex.update.check().catch((error) => ({
+      status: "error" as const,
+      message: error instanceof Error ? error.message : String(error),
+    }))
+    setCheck(result)
+    if (result.status === "ready" && result.version) setReady({ version: result.version })
+  }
+
+  const updateHint = () => {
+    const readyUpdate = ready()
+    if (readyUpdate) return `Update v${readyUpdate.version} is ready to install.`
+    const state = check()
+    if (!state) return undefined
+    if (state.status === "checking") return "Checking for updates…"
+    if (state.status === "available") return `Downloading v${state.version}…`
+    if (state.status === "up-to-date") return "You are up to date."
+    return state.message
+  }
+
   return (
     <>
-      <Row label="Caimex One">
-        <span class="pref-value">{app.error ? "" : app.latest?.version}</span>
+      <Row label="Caimex One" hint={updateHint()}>
+        <div class="pref-actions">
+          <span class="pref-value">{app.error ? "" : app.latest?.version}</span>
+          <Show
+            when={ready()}
+            fallback={
+              <button
+                class="button"
+                disabled={check()?.status === "checking"}
+                onClick={() => void checkNow()}
+              >
+                {check()?.status === "checking" ? "Checking…" : "Check for updates"}
+              </button>
+            }
+          >
+            {(update) => (
+              <button class="button primary" onClick={() => void window.caimex.update.install()}>
+                Restart & install (v{update().version})
+              </button>
+            )}
+          </Show>
+        </div>
       </Row>
       <Row
         label="Background service"

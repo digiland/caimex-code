@@ -3,11 +3,12 @@ import { isUser, type DiffFile, type FileEntry, type Session } from "../api"
 import { highlight } from "../highlight"
 import { Icon } from "../icons"
 import type { Workspace } from "../workspace"
+import { BrowserView } from "./browser"
 import { Made } from "./made"
 import { TerminalView } from "./terminal"
 import { keys, local } from "../keys"
 
-type Tab = "made" | "changes" | "files" | "side" | "terminal"
+type Tab = "made" | "changes" | "files" | "side" | "terminal" | "browser"
 
 // What the thread has touched on disk, and what's in its folder. Closed by default: it
 // opens when the person wants to check the work, not before.
@@ -71,6 +72,10 @@ export function Panel(props: {
   createEffect(() => {
     if (tab() === "terminal") setOpenedTerminal(true)
   })
+  const [openedBrowser, setOpenedBrowser] = createSignal(false)
+  createEffect(() => {
+    if (tab() === "browser") setOpenedBrowser(true)
+  })
   const [diff, { refetch }] = createResource(
     () => props.session.id,
     async (id) => {
@@ -115,6 +120,9 @@ export function Panel(props: {
           <button role="tab" aria-selected={tab() === "terminal"} onClick={() => setTab("terminal")}>
             Terminal
           </button>
+          <button role="tab" aria-selected={tab() === "browser"} onClick={() => setTab("browser")}>
+            Browser
+          </button>
           <Show when={side()}>
             <button role="tab" aria-selected={tab() === "side"} onClick={() => setTab("side")}>
               Side chat
@@ -133,7 +141,7 @@ export function Panel(props: {
           <Icon name="close" size={14} />
         </button>
       </header>
-      <div class="panel-body" classList={{ terminal: tab() === "terminal" }}>
+      <div class="panel-body" classList={{ terminal: tab() === "terminal", browser: tab() === "browser" }}>
         <Switch>
           <Match when={tab() === "side" && side()}>
             {(copy) => (
@@ -207,6 +215,11 @@ export function Panel(props: {
         <Show when={openedTerminal()}>
           <div class="terminal-slot" classList={{ hidden: tab() !== "terminal" }}>
             <TerminalView api={props.api} directory={directory()} visible={tab() === "terminal"} />
+          </div>
+        </Show>
+        <Show when={openedBrowser()}>
+          <div class="browser-wrap" classList={{ hidden: tab() !== "browser" }}>
+            <BrowserView sessionID={props.session.id} directory={directory()} visible={tab() === "browser"} />
           </div>
         </Show>
       </div>

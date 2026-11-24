@@ -1,4 +1,4 @@
-import { createMemo, createResource, createSignal, For, Match, Show, Switch } from "solid-js"
+import { createMemo, createResource, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js"
 import type { Api, Model, Skill } from "../api"
 import { Connections } from "./connections"
 import { Scheduled } from "./scheduled"
@@ -57,7 +57,7 @@ export function Library(props: {
               <Skills api={props.api} directory={props.directory} home={props.home} />
             </Match>
             <Match when={tab() === "memory"}>
-              <Memory />
+              <Memory directory={props.directory} home={props.home} />
             </Match>
             <Match when={tab() === "scheduled"}>
               <Scheduled ws={props.ws} onOpen={props.onOpen} />
@@ -173,11 +173,15 @@ function Skills(props: { api: Api; directory: string | undefined; home?: string 
   )
 }
 
-function Memory() {
-  const [memory, { refetch }] = createResource(() => window.caimex.memory.read())
+function Memory(props: { directory: string | undefined; home?: string }) {
+  const [memory, { refetch }] = createResource(
+    () => props.directory ?? "",
+    (directory) => window.caimex.memory.read(directory || undefined),
+  )
+  onMount(() => onCleanup(window.caimex.memory.onChange(() => void refetch())))
   const value = () => (memory.error ? undefined : memory.latest)
-  async function save(store: "user" | "notes", entries: string[]) {
-    await window.caimex.memory.write(store, entries)
+  async function save(store: "user" | "notes" | "project", entries: string[]) {
+    await window.caimex.memory.write(store, entries, store === "project" ? props.directory : undefined)
     void refetch()
   }
   return (
@@ -201,7 +205,7 @@ function Memory() {
             each={
               [
                 ["user", "About you", "Your name, role, preferences, what you are working toward."],
-                ["notes", "Its notes", "Your setup, tools, conventions, and corrections you've made."],
+                ["notes", "Working notes", "Your setup, tools, conventions, and corrections you've made."],
               ] as const
             }
           >
@@ -210,18 +214,35 @@ function Memory() {
                 label={label}
                 hint={hint}
                 entries={current().stores[store]}
+                limit={current().limits?.[store] ?? (store === "user" ? 1500 : 2500)}
                 onSave={(entries) => void save(store, entries)}
               />
             )}
           </For>
+          <Show when={props.directory && current().stores.project !== undefined}>
+            <MemoryStore
+              label="This folder"
+              hint={`Notes scoped to ${tidyPath(props.directory!, props.home)}.`}
+              entries={current().stores.project!}
+              limit={current().limits?.project ?? 2500}
+              onSave={(entries) => void save("project", entries)}
+            />
+          </Show>
         </>
       )}
     </Show>
   )
 }
 
-function MemoryStore(props: { label: string; hint: string; entries: string[]; onSave: (entries: string[]) => void }) {
+function MemoryStore(props: {
+  label: string
+  hint: string
+  entries: string[]
+  limit: number
+  onSave: (entries: string[]) => void
+}) {
   const [draft, setDraft] = createSignal("")
+  const used = () => props.entries.reduce((sum, entry) => sum + entry.length + 3, 0)
   const replace = (index: number, text: string) =>
     props.onSave(
       text.trim()
@@ -230,9 +251,14 @@ function MemoryStore(props: { label: string; hint: string; entries: string[]; on
     )
   return (
     <section class="lib-group">
-      <h3>
-        {props.label} <span class="count">{props.entries.length}</span>
-      </h3>
+      <div class="memory-head">
+        <h3>
+          {props.label} <span class="count">{props.entries.length}</span>
+        </h3>
+        <span class="memory-budget" classList={{ over: used() > props.limit }}>
+          {used()} / {props.limit} chars
+        </span>
+      </div>
       <p class="lib-hint">{props.hint}</p>
       <For each={props.entries}>
         {(entry, index) => (

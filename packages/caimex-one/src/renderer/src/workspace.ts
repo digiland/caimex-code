@@ -936,6 +936,7 @@ export function createWorkspace(api: () => Api, reconnect: () => void) {
       })
     },
     refreshSessions,
+    refreshPulse,
     reconnect,
   }
 

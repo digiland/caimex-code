@@ -618,6 +618,7 @@ function Reply(props: {
         <LearnedNotes
           items={learnedIn(props.block.steps, props.rating, props.journal, props.block.asks)}
           workRoot={props.workRoot}
+          directory={props.base}
         />
       </Show>
       <Show when={!props.live && text().trim()}>

@@ -9,7 +9,7 @@ import { Icon } from "../icons"
 // in); this is where the person sees it and takes back what they don't want.
 
 export type Learned =
-  | { kind: "memory"; store: "user" | "notes"; text: string }
+  | { kind: "memory"; store: "user" | "notes" | "project"; text: string; directory?: string }
   | { kind: "skill"; name: string; description: string }
   | { kind: "feedback"; text: string }
 
@@ -29,7 +29,8 @@ export function learnedIn(
       const input = (part.state.input ?? {}) as Record<string, unknown>
       if (isTool(part, "memory") && (input.action === "add" || input.action === "replace")) {
         const text = typeof input.text === "string" ? input.text.replace(/\s+/g, " ").trim() : ""
-        if (text) found.push({ kind: "memory", store: input.store === "user" ? "user" : "notes", text })
+        const store = input.store === "user" ? "user" : input.store === "project" ? "project" : "notes"
+        if (text) found.push({ kind: "memory", store, text })
       }
       if (isTool(part, "save_skill") && typeof input.name === "string")
         found.push({
@@ -42,7 +43,7 @@ export function learnedIn(
   for (const entry of journal) {
     if (!asks.includes(entry.messageID)) continue
     if (entry.kind === "memory" && !known(entry.text))
-      found.push({ kind: "memory", store: entry.store, text: entry.text })
+      found.push({ kind: "memory", store: entry.store, text: entry.text, directory: entry.directory })
     if (entry.kind === "skill" && !found.some((item) => item.kind === "skill" && item.name === entry.name))
       found.push({ kind: "skill", name: entry.name, description: entry.description })
   }
@@ -54,28 +55,29 @@ export function learnedIn(
 export const lessonOf = (note: string) => `Feedback on a reply: ${note.replace(/\s+/g, " ").trim()}`
 
 // Memory as it stands, to add or take back one line.
-async function edit(store: "user" | "notes", change: (entries: string[]) => string[]) {
-  const memory = await window.caimex.memory.read()
-  await window.caimex.memory.write(store, change(memory.stores[store] ?? []))
+async function edit(store: "user" | "notes" | "project", change: (entries: string[]) => string[], directory?: string) {
+  const memory = await window.caimex.memory.read(directory)
+  await window.caimex.memory.write(store, change(memory.stores[store] ?? []), directory)
 }
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
-export const remember = (store: "user" | "notes", text: string) =>
-  edit(store, (entries) => (entries.some((entry) => same(entry, text)) ? entries : [...entries, text]))
-export const forget = (store: "user" | "notes", text: string) =>
-  edit(store, (entries) => entries.filter((entry) => !same(entry, text)))
+export const remember = (store: "user" | "notes" | "project", text: string, directory?: string) =>
+  edit(store, (entries) => (entries.some((entry) => same(entry, text)) ? entries : [...entries, text]), directory)
+export const forget = (store: "user" | "notes" | "project", text: string, directory?: string) =>
+  edit(store, (entries) => entries.filter((entry) => !same(entry, text)), directory)
 
-const LABEL: Record<Learned["kind"] | "user", string> = {
+const LABEL: Record<Learned["kind"] | "user" | "project", string> = {
   user: "About you",
+  project: "This folder",
   memory: "How you like it",
   skill: "A method",
   feedback: "From your feedback",
 }
 
-export function LearnedNotes(props: { items: Learned[]; workRoot?: string }) {
+export function LearnedNotes(props: { items: Learned[]; workRoot?: string; directory?: string }) {
   // What is still remembered: an entry since removed or replaced reads as forgotten.
   const [memory, { refetch }] = createResource(
-    () => props.items.some((item) => item.kind !== "skill"),
-    () => window.caimex.memory.read(),
+    () => (props.items.some((item) => item.kind !== "skill") ? (props.directory ?? "") : false),
+    () => window.caimex.memory.read(props.directory),
   )
   onCleanup(window.caimex.memory.onChange(() => void refetch()))
   const [removed, setRemoved] = createSignal<ReadonlySet<string>>(new Set())
@@ -93,7 +95,11 @@ export function LearnedNotes(props: { items: Learned[]; workRoot?: string }) {
       if (item.kind === "skill") {
         if (!props.workRoot) return
         await window.caimex.removeLearnedSkill(`${props.workRoot}/.skills/${item.name}.md`)
-      } else await forget(item.kind === "feedback" ? "notes" : item.store, item.text)
+      } else {
+        const store = item.kind === "feedback" ? "notes" : item.store
+        const dir = item.kind === "memory" && item.store === "project" ? (item.directory ?? props.directory) : undefined
+        await forget(store, item.text, dir)
+      }
       setRemoved(new Set([...removed(), keyOf(item)]))
       void refetch()
     } catch {
@@ -110,7 +116,11 @@ export function LearnedNotes(props: { items: Learned[]; workRoot?: string }) {
             <div class="learned-item" classList={{ gone: !kept(item) }}>
               <Icon name={item.kind === "skill" ? "book" : item.kind === "feedback" ? "thumbdown" : "bulb"} size={13} />
               <span class="learned-kind">
-                {item.kind === "memory" && item.store === "user" ? LABEL.user : LABEL[item.kind]}
+                {item.kind === "memory" && item.store === "user"
+                  ? LABEL.user
+                  : item.kind === "memory" && item.store === "project"
+                    ? LABEL.project
+                    : LABEL[item.kind]}
               </span>
               <span class="learned-text" title={item.kind === "skill" ? item.description : item.text}>
                 {item.kind === "skill"

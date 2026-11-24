@@ -174,7 +174,24 @@ function removeAvatar(id: string) {
 export const previewURL = (path: string) => `${PREVIEW}://file${encodeURI(path)}`
 
 const memoryDir = () => join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "caimex", "memory")
-const MEMORY = ["user", "notes"] as const
+const MEMORY = ["user", "notes", "project"] as const
+const MEMORY_LIMITS = { user: 1500, notes: 2500, project: 2500 } as const
+
+export function projectMemoryFile(directory: string) {
+  const resolved = resolve(directory)
+  const canonical = resolved.replace(/[\\/]+$/, "") || resolved
+  const hash = createHash("sha256").update(canonical).digest("hex").slice(0, 16)
+  return join(memoryDir(), "projects", `${hash}.md`)
+}
+
+function readMemoryEntries(file: string) {
+  if (!existsSync(file)) return []
+  return readFileSync(file, "utf8")
+    .split("\n")
+    .filter((line) => line.startsWith("- "))
+    .map((line) => line.slice(2).trim())
+    .filter(Boolean)
+}
 
 const slug = (text: string) =>
   text
@@ -378,28 +395,36 @@ export function registerStudio() {
     }
   })
 
-  ipcMain.handle("memory:read", () => ({
-    on: !existsSync(join(memoryDir(), "off")),
-    stores: Object.fromEntries(
-      MEMORY.map((store) => {
-        const file = join(memoryDir(), `${store}.md`)
-        const lines = existsSync(file) ? readFileSync(file, "utf8").split("\n") : []
-        return [store, lines.filter((line) => line.startsWith("- ")).map((line) => line.slice(2).trim())]
-      }),
-    ),
-  }))
-  ipcMain.handle("memory:write", (_event, store: unknown, entries: unknown) => {
+  ipcMain.handle("memory:read", (_event, directory?: unknown) => {
+    const dir = typeof directory === "string" && directory.trim() ? directory : undefined
+    return {
+      on: !existsSync(join(memoryDir(), "off")),
+      stores: {
+        user: readMemoryEntries(join(memoryDir(), "user.md")),
+        notes: readMemoryEntries(join(memoryDir(), "notes.md")),
+        ...(dir ? { project: readMemoryEntries(projectMemoryFile(dir)) } : {}),
+      },
+      limits: MEMORY_LIMITS,
+    }
+  })
+  ipcMain.handle("memory:write", (_event, store: unknown, entries: unknown, directory?: unknown) => {
     if (!MEMORY.includes(store as (typeof MEMORY)[number]) || !Array.isArray(entries)) throw new Error("Bad memory")
+    const dir = typeof directory === "string" && directory.trim() ? directory : undefined
+    if (store === "project" && !dir) throw new Error("Missing directory for project memory")
     const title =
       store === "user"
         ? "About the person you work with"
-        : "Your own notes about their setup and how they like things done"
+        : store === "project"
+          ? "Notes about this folder and project"
+          : "Your own notes about their setup and how they like things done"
     const clean = entries
       .filter((entry): entry is string => typeof entry === "string")
       .map((entry) => entry.replace(/\s+/g, " ").trim())
       .filter(Boolean)
-    mkdirSync(memoryDir(), { recursive: true })
-    writeFileSync(join(memoryDir(), `${store}.md`), `# ${title}\n\n${clean.map((entry) => `- ${entry}`).join("\n")}\n`)
+    const file = store === "project" ? projectMemoryFile(dir!) : join(memoryDir(), `${store}.md`)
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, `# ${title}\n\n${clean.map((entry) => `- ${entry}`).join("\n")}\n`)
+    for (const win of BrowserWindow.getAllWindows()) win.webContents.send("memory:changed")
   })
   // The work plugin's journal of what it learned on its own (caimex-work/src/learn.ts).
   ipcMain.handle("memory:learned", (_event, sessionID: unknown) => {
@@ -417,14 +442,17 @@ export function registerStudio() {
       })
   })
   // Memory changes from anywhere (the plugin, the person, another window) reach every open view.
-  mkdirSync(memoryDir(), { recursive: true })
+  const projectsMemoryDir = join(memoryDir(), "projects")
+  mkdirSync(projectsMemoryDir, { recursive: true })
   let changed: ReturnType<typeof setTimeout> | undefined
-  watch(memoryDir(), () => {
+  const notifyMemoryChanged = () => {
     clearTimeout(changed)
     changed = setTimeout(() => {
       for (const window of BrowserWindow.getAllWindows()) window.webContents.send("memory:changed")
     }, 150)
-  })
+  }
+  watch(memoryDir(), notifyMemoryChanged)
+  watch(projectsMemoryDir, notifyMemoryChanged)
   ipcMain.handle("memory:switch", (_event, on: unknown) => {
     mkdirSync(memoryDir(), { recursive: true })
     const off = join(memoryDir(), "off")

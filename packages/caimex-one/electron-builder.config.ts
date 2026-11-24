@@ -46,8 +46,7 @@ const config: Configuration = {
   // The daemon, one per platform and architecture (${os} and ${arch} pick the one
   // matching the build), and the plugins every platform shares.
   extraResources: [{ from: "resources/plugins", to: "." }],
-  // No updater yet, so nothing is published from here.
-  publish: null,
+  publish: { provider: "github", owner: "digiland", repo: "caimex-code", releaseType: "release" },
   afterPack: async (context) => {
     const resources = context.packager.getResourcesDir(context.appOutDir)
     const cli = context.electronPlatformName === "win32" ? "caimex-cli.exe" : "caimex-cli"

@@ -17,6 +17,13 @@ declare global {
       reveal(path: string): Promise<void>
       setZoom(factor: number): void
       info(): Promise<{ version: string; packaged: boolean }>
+      update: {
+        state(): Promise<{ version: string } | undefined>
+        check(): Promise<UpdateStatus>
+        install(): Promise<void>
+        onReady(listener: (update: { version: string }) => void): () => void
+      }
+      browser: BrowserBridge
       theme: {
         get(): Promise<Theme>
         set(theme: Theme): Promise<void>
@@ -101,8 +108,12 @@ declare global {
         saveText(input: { directory: string; name: string; text: string }): Promise<string>
       }
       memory: {
-        read(): Promise<{ on: boolean; stores: { user: string[]; notes: string[] } }>
-        write(store: "user" | "notes", entries: string[]): Promise<void>
+        read(directory?: string): Promise<{
+          on: boolean
+          stores: { user: string[]; notes: string[]; project?: string[] }
+          limits: { user: number; notes: number; project: number }
+        }>
+        write(store: "user" | "notes" | "project", entries: string[], directory?: string): Promise<void>
         switch(on: boolean): Promise<void>
         // What the work plugin learned by itself in a thread, by the message it came from.
         learned(sessionID: string): Promise<LearnedEntry[]>
@@ -129,7 +140,43 @@ import type { DictationSettings, Dictated } from "../../main/dictation"
 export type { DictationSettings, Dictated }
 import type { Rating } from "../../main/feedback"
 import type { ToolEntry } from "../../main/tools"
-export type { Rating, ToolEntry }
+import type { UpdateStatus } from "../../main/updater"
+export type { Rating, ToolEntry, UpdateStatus }
+
+// The agent's browser, hosted in the main process (src/main/browser).
+export type BrowserTab = {
+  id: string
+  url: string
+  title: string
+  loading: boolean
+  loadError?: string
+  canGoBack: boolean
+  canGoForward: boolean
+}
+export type BrowserInventory = { tabs: BrowserTab[]; focusedTabID: string | null }
+export type BrowserEvent =
+  | { type: "state"; sessionID: string; state: BrowserInventory; error?: string }
+  | { type: "embed"; sessionID: string; tabID: string; embed: string }
+  | { type: "focus"; sessionID: string; tabID: string }
+  | { type: "page"; sessionID: string; tabID: string; icon?: string; zoom: number }
+  | { type: "status"; sessionID: string; status: "attaching" | "attached" | "closed"; reason?: string }
+type Rect = { x: number; y: number; width: number; height: number }
+export type BrowserBridge = {
+  attach(sessionID: string, directory: string): Promise<void>
+  detach(sessionID: string): Promise<void>
+  state(
+    sessionID: string,
+  ): Promise<{ state: BrowserInventory; attached: boolean; embeds: Record<string, string> } | undefined>
+  open(sessionID: string, url: string): Promise<void>
+  navigate(sessionID: string, tabID: string, url: string): Promise<void>
+  go(sessionID: string, tabID: string, direction: "back" | "forward" | "reload"): Promise<void>
+  focus(sessionID: string, tabID: string): Promise<void>
+  close(sessionID: string, tabID: string): Promise<void>
+  layout(embed: string, rect: Rect | null): void
+  hideAll(): void
+  focusApp(): void
+  onEvent(listener: (event: BrowserEvent) => void): () => void
+}
 
 // A look beyond Caimex's own (see main/themes.ts): two colours, optional single colours
 // and optional CSS.
@@ -210,7 +257,7 @@ export type McpServer = { name: string; status: { status: string; error?: string
 export type GeneratedImage = { data: string; mime: string }
 // The gateway's own word on an image model (main/studio.ts): maker, price, editing.
 export type LearnedEntry = { messageID: string; time: number } & (
-  | { kind: "memory"; store: "user" | "notes"; text: string }
+  | { kind: "memory"; store: "user" | "notes" | "project"; text: string; directory?: string }
   | { kind: "skill"; name: string; description: string; path: string }
 )
 

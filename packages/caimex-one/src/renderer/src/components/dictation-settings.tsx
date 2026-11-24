@@ -2,7 +2,7 @@ import { createMemo, createResource, createSignal, For, onCleanup, onMount, Show
 import type { DictationSettings, Dictated } from "../api"
 import { matches, relativeTime } from "../format"
 import { Icon } from "../icons"
-import { keys } from "../keys"
+import { isMac, keys, local } from "../keys"
 
 // Settings → Dictation: how dictating anywhere on the Mac behaves, the words it should
 // know, and what was dictated lately.
@@ -35,13 +35,28 @@ function Row(props: { label: string; hint?: string; children: JSX.Element }) {
 export function DictationSettingsPage() {
   const [current, { mutate }] = createResource(() => window.caimex.dictation.settings())
   const [models] = createResource(() => window.caimex.dictation.models().catch(() => []))
+  const [canPaste, { refetch: refetchPaste }] = createResource(() =>
+    isMac ? window.caimex.dictation.canPaste().catch(() => false) : Promise.resolve(false),
+  )
   const [problem, setProblem] = createSignal<string>()
+
+  onMount(() => {
+    if (!isMac) return
+    const onFocus = () => void refetchPaste()
+    window.addEventListener("focus", onFocus)
+    onCleanup(() => window.removeEventListener("focus", onFocus))
+  })
 
   async function save(change: Partial<DictationSettings>) {
     const next = { ...current()!, ...change }
     mutate(next)
     const result = await window.caimex.dictation.save(change)
     setProblem(result.ok ? undefined : result.error)
+  }
+
+  async function askPaste() {
+    await window.caimex.dictation.askPaste()
+    void refetchPaste()
   }
 
   const list = (text: string) =>
@@ -58,6 +73,61 @@ export function DictationSettingsPage() {
             Hold {keys("⌥Space")} and talk, or press it to start and again to finish; the mic in the message box does the same.
             The words appear as you speak and land where the cursor is. Esc cancels.
           </p>
+          <h3>Anywhere</h3>
+          <Row
+            label="Dictate in any app"
+            hint={local("Use the global shortcut to dictate and paste into any app on this Mac.")}
+          >
+            <button
+              class="toggle"
+              role="switch"
+              aria-checked={chosen().everywhere}
+              aria-label="Dictate in any app"
+              onClick={() => void save({ everywhere: !chosen().everywhere })}
+            >
+              <span />
+            </button>
+          </Row>
+          <Row label="Global shortcut" hint="Electron shortcut syntax, e.g. Alt+Space.">
+            <input
+              class="field narrow"
+              placeholder="Alt+Space"
+              value={chosen().shortcut}
+              onChange={(event) => void save({ shortcut: event.currentTarget.value.trim() || "Alt+Space" })}
+            />
+          </Row>
+          <Show when={problem()}>
+            <p class="problem">{problem()}</p>
+          </Show>
+          <Show when={isMac}>
+            <Row
+              label="Accessibility permission"
+              hint="Lets Caimex One paste what you dictate directly into other apps."
+            >
+              <div class="pref-actions">
+                <span class="pref-value" classList={{ good: canPaste() === true }}>
+                  {canPaste() ? "Allowed" : "Not allowed"}
+                </span>
+                <Show when={canPaste() === false}>
+                  <button class="button" onClick={() => void askPaste()}>
+                    Allow pasting
+                  </button>
+                </Show>
+              </div>
+            </Row>
+          </Show>
+          <Show when={chosen().everywhere}>
+            <p class="pref-intro">
+              Exact words in these apps (paste verbatim without rewriting). One app name per line, or separated by commas.
+            </p>
+            <textarea
+              class="field dictation-area"
+              aria-label="Exact words in these apps"
+              placeholder={"Terminal\niTerm2\nCode\nCursor"}
+              value={chosen().exactIn.join("\n")}
+              onChange={(event) => void save({ exactIn: list(event.currentTarget.value) })}
+            />
+          </Show>
           <h3>How it writes</h3>
           <div class="style-choices" role="radiogroup">
             <For each={STYLES}>

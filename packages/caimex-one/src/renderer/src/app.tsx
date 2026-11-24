@@ -2,6 +2,7 @@ import { createEffect, createResource, createSignal, For, Match, on, onCleanup, 
 import { createApi, type Agent, type Api, type Connection, type OwnAgent, type Session, type Theme } from "./api"
 import { AgentEditorPage } from "./components/agents"
 import { AgentStage, nameOf } from "./components/agents-page"
+import { Approvals } from "./components/approvals"
 import { Composer } from "./components/composer"
 import { AccessPicker, ModelPicker } from "./components/pickers"
 import { Home } from "./components/home"
@@ -116,7 +117,9 @@ function Shell(props: { api: Api; reconnect: () => void }) {
   }
   const [deleting, setDeleting] = createSignal<Session>()
   const [shortcutsOpen, setShortcutsOpen] = createSignal(false)
+  const [approvalsOpen, setApprovalsOpen] = createSignal(false)
   const [libraryOpen, setLibraryOpenSignal] = createSignal(false)
+  const [updateReady, setUpdateReady] = createSignal<{ version: string }>()
   const [browse, setBrowse] = createSignal<BrowseTab>()
   const [libraryTab, setLibraryTab] = createSignal<LibraryTab>()
   const [agentEdit, setAgentEdit] = createSignal<{ agent?: OwnAgent; base?: Agent }>()
@@ -169,6 +172,8 @@ function Shell(props: { api: Api; reconnect: () => void }) {
   onMount(() => {
     void window.caimex.theme.get().then(setTheme)
     onCleanup(window.caimex.theme.onChange(setTheme))
+    void window.caimex.update.state().then((ready) => ready && setUpdateReady(ready))
+    onCleanup(window.caimex.update.onReady(setUpdateReady))
   })
 
   onMount(() => {
@@ -179,6 +184,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
         if (ws.signInFlow()) return ws.closeSignIn()
         if (shortcutsOpen()) return setShortcutsOpen(false)
         if (studio()) return setStudio(undefined)
+        if (approvalsOpen()) return setApprovalsOpen(false)
         if (libraryOpen()) return setLibraryOpen(false)
         if (browse()) return setBrowse(undefined)
         if (settingsOpen()) return setSettingsOpen(false)
@@ -235,8 +241,10 @@ function Shell(props: { api: Api; reconnect: () => void }) {
             onSettings={openSettings}
             onPalette={() => setPaletteOpen(true)}
             onLibrary={(tab) => setLibraryOpen(true, tab)}
+            onApprovals={() => setApprovalsOpen(true)}
             onNewAgent={() => editAgent({})}
             onDelete={setDeleting}
+            updateReady={updateReady()}
           />
         </Show>
         <main class="stage" data-ui="main">
@@ -448,6 +456,16 @@ function Shell(props: { api: Api; reconnect: () => void }) {
         {(tab) => (
           <Browse ws={ws} api={props.api} start={tab()} onClose={() => setBrowse(undefined)} onOpen={openFromBrowse} />
         )}
+      </Show>
+      <Show when={approvalsOpen()}>
+        <Approvals
+          ws={ws}
+          onOpen={(sessionID) => {
+            setApprovalsOpen(false)
+            ws.select(sessionID)
+          }}
+          onClose={() => setApprovalsOpen(false)}
+        />
       </Show>
       <Show when={libraryOpen()}>
         <Library

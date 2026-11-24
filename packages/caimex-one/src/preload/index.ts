@@ -9,6 +9,45 @@ contextBridge.exposeInMainWorld("caimex", {
   reveal: (path: string) => ipcRenderer.invoke("shell:reveal", path),
   setZoom: (factor: number) => webFrame.setZoomFactor(factor),
   info: () => ipcRenderer.invoke("app:info"),
+  update: {
+    state: () => ipcRenderer.invoke("update:state"),
+    check: () => ipcRenderer.invoke("update:check"),
+    install: () => ipcRenderer.invoke("update:install"),
+    onReady: (listener: (update: { version: string }) => void) => {
+      const wrapped = (_event: unknown, update: { version: string }) => listener(update)
+      ipcRenderer.on("update:ready", wrapped)
+      return () => void ipcRenderer.removeListener("update:ready", wrapped)
+    },
+  },
+  browser: {
+    attach: (sessionID: string, directory: string) => ipcRenderer.invoke("browser:attach", sessionID, directory),
+    detach: (sessionID: string) => ipcRenderer.invoke("browser:detach", sessionID),
+    state: (sessionID: string) => ipcRenderer.invoke("browser:state", sessionID),
+    open: (sessionID: string, url: string) => ipcRenderer.invoke("browser:open", sessionID, url),
+    navigate: (sessionID: string, tabID: string, url: string) =>
+      ipcRenderer.invoke("browser:navigate", sessionID, tabID, url),
+    go: (sessionID: string, tabID: string, direction: "back" | "forward" | "reload") =>
+      ipcRenderer.invoke("browser:go", sessionID, tabID, direction),
+    focus: (sessionID: string, tabID: string) => ipcRenderer.invoke("browser:focus", sessionID, tabID),
+    close: (sessionID: string, tabID: string) => ipcRenderer.invoke("browser:close", sessionID, tabID),
+    // The page reports CSS pixels; native views are placed in window points, which differ
+    // by the app's zoom setting.
+    layout: (embed: string, rect: { x: number; y: number; width: number; height: number } | null) => {
+      const zoom = webFrame.getZoomFactor()
+      ipcRenderer.send(
+        "browser:layout",
+        embed,
+        rect && { x: rect.x * zoom, y: rect.y * zoom, width: rect.width * zoom, height: rect.height * zoom },
+      )
+    },
+    hideAll: () => ipcRenderer.send("browser:hide-all"),
+    focusApp: () => ipcRenderer.send("browser:focus-app"),
+    onEvent: (listener: (event: unknown) => void) => {
+      const wrapped = (_event: unknown, payload: unknown) => listener(payload)
+      ipcRenderer.on("browser:event", wrapped)
+      return () => void ipcRenderer.removeListener("browser:event", wrapped)
+    },
+  },
   theme: {
     get: () => ipcRenderer.invoke("theme:get"),
     set: (theme: string) => ipcRenderer.invoke("theme:set", theme),
@@ -102,8 +141,9 @@ contextBridge.exposeInMainWorld("caimex", {
     saveText: (input: unknown) => ipcRenderer.invoke("studio:saveText", input),
   },
   memory: {
-    read: () => ipcRenderer.invoke("memory:read"),
-    write: (store: string, entries: string[]) => ipcRenderer.invoke("memory:write", store, entries),
+    read: (directory?: string) => ipcRenderer.invoke("memory:read", directory),
+    write: (store: string, entries: string[], directory?: string) =>
+      ipcRenderer.invoke("memory:write", store, entries, directory),
     switch: (on: boolean) => ipcRenderer.invoke("memory:switch", on),
     learned: (sessionID: string) => ipcRenderer.invoke("memory:learned", sessionID),
     onChange: (listener: () => void) => {
