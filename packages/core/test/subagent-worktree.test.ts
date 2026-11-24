@@ -1,6 +1,7 @@
 import { describe, expect } from "bun:test"
 import { $ } from "bun"
 import path from "path"
+import { AppProcess } from "@opencode/util/process"
 import { Effect, Layer } from "effect"
 import { Money } from "@opencode/schema/money"
 import { Agent } from "@opencode/core/agent"
@@ -8,7 +9,6 @@ import { Bus } from "@opencode/core/bus"
 import { Config } from "@opencode/core/config"
 import { Database } from "@opencode/core/database/database"
 import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
-import { Flag } from "@opencode/core/flag"
 import { Job } from "@opencode/core/job"
 import { Location } from "@opencode/core/location"
 import { LocationServiceMap } from "@opencode/core/location-service-map"
@@ -112,6 +112,8 @@ const subagentPluginSupervisor = makeLocationNode({
     Tool.node,
     PluginHooks.node,
     Worktree.node,
+    // The tool checks out the worktree's branch through AppProcess, as plugin/internal.ts provides it.
+    AppProcess.node,
   ],
 })
 
@@ -134,6 +136,10 @@ const it = testEffect(
     ],
   ),
 )
+
+// The subagent_worktree flag, set the way a user would: in the folder's config, which the flag service reads per call.
+const flagConfig = (directory: string, enabled: boolean) =>
+  Bun.write(path.join(directory, "opencode.json"), JSON.stringify({ experimental: { subagent_worktree: enabled } }))
 
 const setupAgents = (location: Location.Ref) =>
   Effect.gen(function* () {
@@ -184,6 +190,7 @@ describe("SubagentTool worktree isolation", () => {
       Effect.flatMap((dir) =>
         Effect.gen(function* () {
           yield* Effect.promise(() => initRepo(dir.path))
+          yield* Effect.promise(() => flagConfig(dir.path, false))
           const sessions = yield* Session.Service
           const parent = yield* sessions.create({
             location: Location.Ref.make({ directory: AbsolutePath.make(dir.path) }),
@@ -207,7 +214,7 @@ describe("SubagentTool worktree isolation", () => {
                 workspace: "worktree",
               },
             },
-          }).pipe(Effect.provide(Layer.succeed(Flag.Overrides, "-subagent_worktree")))
+          })
 
           expect(result).toEqual({
             status: "error",
@@ -225,6 +232,7 @@ describe("SubagentTool worktree isolation", () => {
     tmpdirScoped().pipe(
       Effect.flatMap((dir) =>
         Effect.gen(function* () {
+          yield* Effect.promise(() => flagConfig(dir.path, true))
           const sessions = yield* Session.Service
           const parent = yield* sessions.create({
             location: Location.Ref.make({ directory: AbsolutePath.make(dir.path) }),
@@ -248,7 +256,7 @@ describe("SubagentTool worktree isolation", () => {
                 workspace: "worktree",
               },
             },
-          }).pipe(Effect.provide(Layer.succeed(Flag.Overrides, "subagent_worktree")))
+          })
 
           expect(result).toEqual({
             status: "error",
@@ -262,11 +270,12 @@ describe("SubagentTool worktree isolation", () => {
     ),
   )
 
-  it.live("creates an isolated git worktree session for foreground and background subagents", () =>
+  it.live("creates an isolated git worktree session for each subagent", () =>
     tmpdirScoped().pipe(
       Effect.flatMap((dir) =>
         Effect.gen(function* () {
           yield* Effect.promise(() => initRepo(dir.path))
+          yield* Effect.promise(() => flagConfig(dir.path, true))
           const sessions = yield* Session.Service
           const worktrees = yield* Worktree.Service
           const parent = yield* sessions.create({
@@ -277,91 +286,66 @@ describe("SubagentTool worktree isolation", () => {
           yield* setupAgents(parent.location)
           const locations = yield* LocationServiceMap.Service
           const registry = yield* Tool.Service.pipe(Effect.provide(locations.get(parent.location)))
-
-          const foreground = yield* executeTool(registry, {
-            sessionID: parent.id,
-            ...toolIdentity,
-            call: {
-              type: "tool-call",
-              id: "call-worktree-fg",
-              name: SubagentTool.name,
-              input: {
-                agent: "reviewer",
-                description: "Fix auth bug",
-                prompt: "fix auth",
-                workspace: "worktree",
+          // Subagents always run in the background (upstream 2.4); each call returns at once with its worktree.
+          const start = (id: string, prompt: string) =>
+            executeTool(registry, {
+              sessionID: parent.id,
+              ...toolIdentity,
+              call: {
+                type: "tool-call",
+                id,
+                name: SubagentTool.name,
+                input: { agent: "reviewer", description: "Fix auth bug", prompt, workspace: "worktree" },
               },
-            },
-          }).pipe(Effect.provide(Layer.succeed(Flag.Overrides, "subagent_worktree")))
+            })
 
-          expect(foreground.status).toBe("completed")
-          const fgWorktree = foreground.output?.worktree
-          expect(fgWorktree).toBeDefined()
-          expect(fgWorktree.directory).not.toBe(dir.path)
-          expect(fgWorktree.branch).toContain("fix-auth-bug")
+          const first = yield* start("call-worktree-1", "fix auth")
+          expect(first.status).toBe("completed")
+          const worktree = first.output?.worktree
+          expect(worktree).toBeDefined()
+          expect(worktree.directory).not.toBe(dir.path)
+          expect(worktree.branch).toContain("fix-auth-bug")
           yield* Effect.addFinalizer(() =>
             worktrees
-              .remove({ projectID: parent.projectID, directory: AbsolutePath.make(fgWorktree.directory), force: true })
+              .remove({ projectID: parent.projectID, directory: AbsolutePath.make(worktree.directory), force: true })
               .pipe(Effect.ignore),
           )
-          expect(yield* Effect.promise(() => Bun.file(path.join(fgWorktree.directory, ".git")).exists())).toBe(true)
+          expect(yield* Effect.promise(() => Bun.file(path.join(worktree.directory, ".git")).exists())).toBe(true)
           const checkedOutBranch = (yield* Effect.promise(() =>
-            $`git symbolic-ref --short HEAD`.cwd(fgWorktree.directory).quiet().text(),
+            $`git symbolic-ref --short HEAD`.cwd(worktree.directory).quiet().text(),
           )).trim()
-          expect(checkedOutBranch).toBe(fgWorktree.branch)
-          expect(foreground.metadata).toEqual({
-            sessionID: foreground.output.sessionID,
-            status: "completed",
-            worktree: fgWorktree,
-          })
-          expect(foreground.content).toEqual([
-            {
-              type: "text",
-              text: `<subagent sessionID="${foreground.output.sessionID}" state="completed" worktree="${fgWorktree.directory}" branch="${fgWorktree.branch}">\n${childText}\n</subagent>`,
-            },
-          ])
-          const fgChild = yield* sessions.get(foreground.output.sessionID)
-          expect(fgChild.parentID).toBe(parent.id)
-          expect(fgChild.location.directory).toBe(AbsolutePath.make(fgWorktree.directory))
-          expect(fgChild.metadata).toEqual({
-            trace: "parent-trace",
-            subagentWorktree: fgWorktree,
-          })
+          expect(checkedOutBranch).toBe(worktree.branch)
+          expect(first.output.status).toBe("running")
+          expect(first.output.output).toContain(worktree.directory)
+          expect(first.output.output).toContain(worktree.branch)
+          expect(first.metadata).toEqual({ sessionID: first.output.sessionID, status: "running", worktree })
+          const child = yield* sessions.get(first.output.sessionID)
+          expect(child.parentID).toBe(parent.id)
+          expect(child.location.directory).toBe(AbsolutePath.make(worktree.directory))
+          expect(child.metadata).toEqual({ trace: "parent-trace", subagentWorktree: worktree })
 
-          const background = yield* executeTool(registry, {
+          // A follow-up to the same child keeps its worktree instead of making another.
+          const followUp = yield* executeTool(registry, {
             sessionID: parent.id,
             ...toolIdentity,
             call: {
               type: "tool-call",
-              id: "call-worktree-bg",
+              id: "call-worktree-follow-up",
               name: SubagentTool.name,
-              input: {
-                agent: "reviewer",
-                description: "Fix auth bug",
-                prompt: "fix auth background",
-                workspace: "worktree",
-                background: true,
-              },
+              input: { agent: "reviewer", description: "Fix auth bug", prompt: "and the tests", sessionID: child.id },
             },
-          }).pipe(Effect.provide(Layer.succeed(Flag.Overrides, "subagent_worktree")))
+          })
+          expect(followUp.output?.worktree).toEqual(worktree)
 
-          expect(background.status).toBe("completed")
-          const bgWorktree = background.output?.worktree
-          expect(bgWorktree).toBeDefined()
-          expect(bgWorktree.directory).not.toBe(fgWorktree.directory)
+          const second = yield* start("call-worktree-2", "fix auth again")
+          const other = second.output?.worktree
+          expect(other).toBeDefined()
+          expect(other.directory).not.toBe(worktree.directory)
           yield* Effect.addFinalizer(() =>
             worktrees
-              .remove({ projectID: parent.projectID, directory: AbsolutePath.make(bgWorktree.directory), force: true })
+              .remove({ projectID: parent.projectID, directory: AbsolutePath.make(other.directory), force: true })
               .pipe(Effect.ignore),
           )
-          expect(background.output.status).toBe("running")
-          expect(background.output.output).toContain(bgWorktree.directory)
-          expect(background.output.output).toContain(bgWorktree.branch)
-          expect(background.metadata).toEqual({
-            sessionID: background.output.sessionID,
-            status: "running",
-            worktree: bgWorktree,
-          })
         }),
       ),
     ),

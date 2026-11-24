@@ -21,7 +21,7 @@ they're with, the way a messaging app lists people.
 | Tools (MCP): browser, GitHub, Notion, Linear, Slack, Postgres, any server | Library → Connections | `mcp.servers` in the config, plus runtime add |
 | Skills, including ones it learned while working | Library → Skills | `save_skill` in caimex-work |
 | Memory: facts about you, its own notes, and per-folder project notes, editable with automatic cap consolidation and off switch. Learned automatically after each message (and methods after long tasks), shown under the reply with Undo | Library → Memory; under each reply | `src/memory.ts`, `src/learn.ts`, `src/recall.ts` in caimex-work |
-| Scheduled jobs & Approvals Inbox: recurring/one-off jobs with per-run spend caps, timeouts, hard-deny guardrails, and an Approvals Inbox for held requests | Library → Scheduled; sidebar → Approvals | service scheduler (`experimental.schedules`), `src/unattended.ts` in caimex-work, `components/approvals.tsx` |
+| Scheduled jobs & Approvals Inbox: recurring/one-off jobs with per-run spend caps, timeouts, hard-deny guardrails, and an Approvals Inbox for held requests | Library → Scheduled; sidebar → Approvals | service automations (top-level `automations`, on by default since 2.4.1), `src/unattended.ts` in caimex-work, `components/approvals.tsx` |
 | Agent browser & terminal: embedded CDP browser tabs the agent can drive, plus a live PTY terminal | side panel → Browser / Terminal (⌘J) | `src/main/browser/*`, `@opencode/plugin-browser`, Ghostty web + `/api/pty` |
 | Goal: keep working until something is done | `/goal …`, bar above the composer | the service's goal plugin (falls back to the app on 2.2.0) |
 | Designs: posters, slides, social posts, rendered live, PNG/PDF export | side panel → Made (⌘J) | `design-studio` skill, `preview://`, Electron printToPDF |
@@ -71,9 +71,10 @@ Sign in to Caimex from the bottom of the sidebar.
 
 ### Which service it runs on
 
-- **Installed service (2.2.0):** everything works except **Scheduled**, which needs the
-  service's scheduler; that page then says the service didn't list its jobs.
-- **Service built from this repo** (adds Scheduled). It replaces the background service for
+- **Installed service, 2.4.1 or later:** everything works, Scheduled included (automations
+  are on by default). Older services don't list its jobs: `caimex upgrade` fixes that.
+- **Service built from this repo** (adds the shell sandbox and worktree subagents, not
+  released yet). It replaces the background service for
   every Caimex app on the Mac, so do it when nothing is running:
   ```bash
   cd packages/cli && bun run script/build.ts --target=opencode-darwin-arm64 --outdir=dist-mac-arm64

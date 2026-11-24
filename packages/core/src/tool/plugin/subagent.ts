@@ -8,7 +8,6 @@ import { AppProcess } from "@opencode/util/process"
 import { Effect, Option, Predicate, Schema } from "effect"
 import { ChildProcess } from "effect/process"
 import { Agent } from "../../agent.js"
-import { App } from "../../app.js"
 import { Config } from "../../config.js"
 import { Flag } from "../../flag.js"
 import { Git } from "../../git.js"
@@ -18,13 +17,14 @@ import { Model } from "../../model.js"
 import { Permission } from "../../permission.js"
 import { Session } from "../../session.js"
 import { SessionSchema } from "../../session/schema.js"
-import { SubagentCompletion } from "../../session/subagent-completion.js"
+import { SubagentDepth } from "../../session/subagent-depth.js"
 import { SubagentJob } from "../../session/subagent-job.js"
 import { Slug } from "../../util/slug.js"
 import { Worktree } from "../../worktree.js"
 
 export const name = "subagent"
 
+// Caimex: a subagent may work in its own git worktree (workspace: "worktree", behind subagent_worktree).
 type WorktreeInfo = {
   readonly directory: string
   readonly branch: string
@@ -35,9 +35,9 @@ const backgroundResult = (sessionID: SessionSchema.ID, worktree?: WorktreeInfo) 
   status: "running" as const,
   ...(worktree ? { worktree } : {}),
   output: [
-    `The subagent is working in the background (sessionID: ${sessionID}). You will be notified automatically when it finishes.`,
+    `The subagent is working in the background (sessionID: ${sessionID}). You will receive a <background-result kind="subagent"> message when it goes idle, and again after each later round of work.`,
     ...(worktree ? [`Isolated worktree directory: ${worktree.directory} (branch: ${worktree.branch}).`] : []),
-    "DO NOT sleep, poll for progress, ask the subagent for status, or duplicate this subagent's work; avoid working with the same files or topics it is using.",
+    "DO NOT sleep, poll, proactively check on its progress, or duplicate this subagent's work.",
     "Work on non-overlapping tasks, or briefly tell the user what you launched and end your response.",
     "To send it follow-ups or change its instructions while it runs, call subagent again with this sessionID.",
   ].join("\n"),
@@ -57,10 +57,6 @@ export const Input = Schema.Struct({
   sessionID: Schema.optionalKey(SessionSchema.ID).annotate({
     description: "Send a follow-up to an existing subagent, running or finished. Omit to start a new one.",
   }),
-  background: Schema.optionalKey(Schema.Boolean).annotate({
-    description:
-      "Run the subagent in the background and return immediately. You will be notified when it completes. DO NOT sleep, poll, or proactively check on its progress.",
-  }),
   workspace: Schema.optionalKey(Schema.Literals(["inherit", "worktree"])).annotate({
     description:
       'Workspace mode for a new subagent session. "inherit" (default) shares the parent workspace; "worktree" creates an isolated git worktree for the child session.',
@@ -69,7 +65,7 @@ export const Input = Schema.Struct({
 
 export const Output = Schema.Struct({
   sessionID: SessionSchema.ID,
-  status: Schema.Literals(["completed", "running"]),
+  status: Schema.Literal("running"),
   output: Schema.String,
   worktree: Schema.optionalKey(
     Schema.Struct({
@@ -80,11 +76,10 @@ export const Output = Schema.Struct({
 })
 export const description = [
   "Spawns an agent in a child session to work on the specified task.",
-  "The output includes a sessionID you can pass back later to continue that specific conversation with the subagent.",
+  'Subagents always run in the background: the call returns immediately with a sessionID, and you receive a `<background-result kind="subagent">` message each time the child goes idle, including after later work.',
+  "Keep working on non-overlapping tasks, or briefly tell the user what you launched and end your response. Do not sleep, poll, or proactively check on the child's progress.",
   "New child sessions start with fresh context, so include all relevant context and instructions when you don't pass a sessionID.",
-  "Foreground (default) runs the subagent to completion and returns its final response.",
-  "Background mode (background=true) launches it asynchronously and returns immediately; you are notified when it finishes.",
-  "Use background only for independent work that can run while you continue elsewhere.",
+  "Pass the returned sessionID to continue that specific child conversation. A follow-up to a running child joins its current run.",
 ].join("\n")
 
 export const Plugin = {
@@ -93,12 +88,13 @@ export const Plugin = {
     const sessions = yield* Session.Service
     const jobs = yield* Job.Service
     const agents = yield* Agent.Service
-    const app = yield* App.Metadata
     const config = yield* Config.Service
     const permission = yield* Permission.Service
     const models = yield* Model.Service
     const subagents = yield* SubagentJob.Service
-    const worktrees = yield* Worktree.Service
+    // Optional, so the tool still loads where these aren't provided; workspace: "worktree" then fails with a reason.
+    const flags = yield* Effect.serviceOption(Flag.Service)
+    const worktrees = yield* Effect.serviceOption(Worktree.Service)
     const processService = yield* Effect.serviceOption(AppProcess.Service)
 
     const resolveModel = Effect.fn("SubagentTool.resolveModel")(function* (input: string) {
@@ -113,12 +109,12 @@ export const Plugin = {
         (model) => model.providerID === ref.providerID && model.id === ref.id,
       )
       if (model === undefined) {
-        const other = (yield* models.available(["image", "decision"])).find(
+        const other = (yield* models.available(["image", "video", "decision"])).find(
           (model) => model.providerID === ref.providerID && model.id === ref.id,
         )
         return yield* new ToolFailure({
           message: other
-            ? `Model "${ref.providerID}/${ref.id}" is ${other.type === "image" ? "an image" : "a decision"} model; subagents need a chat model. Use the models tool to find one.`
+            ? `Model "${ref.providerID}/${ref.id}" is ${other.type === "image" ? "an image" : other.type === "video" ? "a video" : "a decision"} model; subagents need a chat model. Use the models tool to find one.`
             : `Model "${ref.providerID}/${ref.id}" is not available. Use the models tool to see what is available.`,
         })
       }
@@ -149,20 +145,12 @@ export const Plugin = {
                     (error) => new ToolFailure({ message: `Parent session not found: ${context.sessionID}`, error }),
                   ),
                 )
-              let current = parent
-              let depth = 0
-              while (current.parentID) {
-                depth++
-                current = yield* sessions
-                  .get(current.parentID)
-                  .pipe(
-                    Effect.mapError(
-                      (error) => new ToolFailure({ message: `Parent session not found: ${current.parentID}`, error }),
-                    ),
-                  )
-              }
-              const limit = Config.latest(yield* config.entries(), "experimental")?.subagent_depth ?? 1
-              if (depth >= limit)
+              const limit = yield* SubagentDepth.reached(parent, sessions, config).pipe(
+                Effect.mapError(
+                  (error) => new ToolFailure({ message: `Parent session not found: ${error.sessionID}`, error }),
+                ),
+              )
+              if (limit !== undefined)
                 return yield* new ToolFailure({
                   message: `Subagent depth limit reached (${limit}). Increase "experimental.subagent_depth" to allow nested subagents.`,
                 })
@@ -214,16 +202,14 @@ export const Plugin = {
               const createdWorktree =
                 existing === undefined && input.workspace === "worktree"
                   ? yield* Effect.gen(function* () {
-                      const enabled = yield* Flag.enabled("subagent_worktree").pipe(
-                        Effect.provideService(Config.Service, config),
-                        Effect.provideService(App.Metadata, app),
-                      )
-                      if (!enabled)
+                      if (Option.isNone(flags) || Option.isNone(worktrees))
+                        return yield* new ToolFailure({ message: "Worktree-isolated subagents aren't available here." })
+                      if (!(yield* flags.value.enabled("subagent_worktree")))
                         return yield* new ToolFailure({
                           message:
                             'Worktree-isolated subagents are disabled. Enable "experimental.subagent_worktree" in config (or set OPENCODE_FLAGS=subagent_worktree) to use workspace="worktree".',
                         })
-                      const created = yield* worktrees
+                      const created = yield* worktrees.value
                         .create({
                           projectID: parent.projectID,
                           name: worktreeSlug(input.description),
@@ -262,11 +248,13 @@ export const Plugin = {
                     ),
                   ))
 
-              const background = input.background === true
+              // A child that is not draining yet must be admitted without waking: the job's resume
+              // owns the start, so the period cannot run before its boundary is registered.
+              const running =
+                existing !== undefined &&
+                ((yield* sessions.active).has(existing.id) || (yield* jobs.get(existing.id))?.status === "running")
               yield* context.progress({ sessionID: child.id, status: "running" })
 
-              // Standard prompt admission outside the job: Job.start joining a running child skips
-              // its run effect, and the default wake starts an idle child or steers a running one.
               yield* sessions
                 .prompt({
                   sessionID: child.id,
@@ -274,7 +262,7 @@ export const Plugin = {
                     existing === undefined
                       ? ["You are a subagent spawned by another session.", input.prompt].join("\n")
                       : input.prompt,
-                  ...(background && existing === undefined ? { resume: false } : {}),
+                  ...(running ? {} : { resume: false }),
                 })
                 .pipe(
                   Effect.mapError(
@@ -290,43 +278,11 @@ export const Plugin = {
                 description: input.description,
               }
               yield* subagents.start(recovery)
-
-              if (background) {
-                yield* subagents.background(recovery)
-                return backgroundResult(child.id, worktree)
-              }
-
-              const result = yield* jobs.block({ id: child.id, sessionID: context.sessionID }).pipe(
-                Effect.onInterrupt(() =>
-                  Effect.all([sessions.interrupt(child.id), jobs.cancel(child.id)], {
-                    discard: true,
-                  }),
-                ),
-              )
-              if (result?.type === "backgrounded") {
-                yield* subagents.notify(recovery, result.info.started_at)
-                return backgroundResult(child.id, worktree)
-              }
-              // Failure surfaces keep the sessionID visible so the model can continue the child.
-              if (result?.info.status === "error")
-                return yield* new ToolFailure({
-                  message: `Subagent failed (sessionID: ${child.id}): ${result.info.error ?? "unknown error"}`,
-                })
-              if (result?.info.status === "cancelled")
-                return yield* new ToolFailure({ message: `Subagent cancelled (sessionID: ${child.id})` })
-              return {
-                sessionID: child.id,
-                status: "completed" as const,
-                output: result?.info.output ?? SubagentCompletion.NO_TEXT,
-                ...(worktree ? { worktree } : {}),
-              }
+              return backgroundResult(child.id, worktree)
             }).pipe(
               Effect.map((output) => ({
                 output,
-                content:
-                  output.status === "completed"
-                    ? `<subagent sessionID="${output.sessionID}" state="completed"${output.worktree ? ` worktree="${output.worktree.directory}" branch="${output.worktree.branch}"` : ""}>\n${output.output}\n</subagent>`
-                    : output.output,
+                content: output.output,
                 metadata: {
                   sessionID: output.sessionID,
                   status: output.status,

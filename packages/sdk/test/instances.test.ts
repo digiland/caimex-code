@@ -118,7 +118,10 @@ test("Promise instances are lazy, share by key and Location, and stay isolated b
   expect(fork.fork?.sessionID).toBe(sessionID)
   const inherited = await first.sessions.prompt({ sessionID: fork.id, text: "Review the fork", resume: false })
   expect(inherited.payload.text).toBe(`first:alpha@${directory.path}: Review the fork`)
-  expect(await first.sessions.inbox.list({ sessionID: fork.id })).toEqual([inherited])
+  expect(await first.sessions.inbox.list({ sessionID: fork.id })).toEqual([
+    expect.objectContaining({ type: "synthetic", sessionID: fork.id, id: `msg_fork_notice_${fork.id}` }),
+    inherited,
+  ])
 
   expect(configured.toSorted()).toEqual(["first:alpha", "first:alpha", "first:beta", "second:alpha"])
   expect(setups.toSorted()).toEqual(
@@ -141,6 +144,98 @@ test("Promise instances are lazy, share by key and Location, and stay isolated b
   await second.close()
   expect(cleanups.toSorted()).toEqual(setups.toSorted())
 }, 20_000)
+
+test("a cold instance plugin can create a shell automation for its Session during setup", async () => {
+  await using directory = await tmpdir("opencode-instance-shell-automation-")
+  const sessionID = Session.ID.create()
+  const created: string[] = []
+  await using opencode = await OpenCode.create({
+    ...hostOptions(directory.path),
+    instances: {
+      key: () => "one",
+      configure: () => ({
+        plugins: [
+          {
+            id: "shell-automation",
+            async setup(ctx) {
+              const automation = await ctx.experimental.automation.create({
+                sessionID,
+                name: "hourly",
+                trigger: { type: "every", every: "1 hour" },
+                action: { type: "shell", command: "echo ok" },
+              })
+              created.push(automation.name)
+            },
+          },
+        ],
+      }),
+    },
+  })
+  await opencode.sessions.create({ id: sessionID, location: { directory: directory.path } })
+  expect(await opencode.permission.list({ sessionID })).toEqual([])
+  expect(created).toEqual(["hourly"])
+})
+
+test("a cold instance plugin can create a subagent prompt automation for its Session during setup", async () => {
+  await using directory = await tmpdir("opencode-instance-subagent-automation-")
+  const sessionID = Session.ID.create()
+  const created: string[] = []
+  const options = hostOptions(directory.path)
+  await using opencode = await OpenCode.create({
+    ...options,
+    // Allowed up front: a plugin's create settles asks unattended, and an unanswered subagent ask is denied.
+    config: {
+      ...options.config,
+      content: JSON.stringify({ permissions: [{ action: "subagent", resource: "general", effect: "allow" }] }),
+    },
+    instances: {
+      key: () => "one",
+      configure: () => ({
+        plugins: [
+          {
+            id: "subagent-automation",
+            async setup(ctx) {
+              const automation = await ctx.experimental.automation.create({
+                sessionID,
+                name: "triage",
+                trigger: { type: "every", every: "1 hour" },
+                action: { type: "prompt", prompt: "Triage the inbox.", to: { subagent: "general" } },
+              })
+              created.push(automation.name)
+            },
+          },
+        ],
+      }),
+    },
+  })
+  await opencode.sessions.create({ id: sessionID, location: { directory: directory.path } })
+  expect(await opencode.permission.list({ sessionID })).toEqual([])
+  expect(created).toEqual(["triage"])
+})
+
+test("a throwing fork hook still returns the saved fork", async () => {
+  await using directory = await tmpdir("opencode-fork-hook-")
+  const seen: string[] = []
+  await using host = await OpenCode.create({
+    ...hostOptions(directory.path),
+    plugins: [
+      {
+        id: "broken-fork-hook",
+        async setup(ctx) {
+          await ctx.session.hook("fork", ({ sessionID }) => {
+            seen.push(sessionID)
+            throw new Error("fork hook failed")
+          })
+        },
+      },
+    ],
+  })
+  const parent = await host.sessions.create({ location: { directory: directory.path } })
+  await host.sessions.switchAgent({ sessionID: parent.id, agent: "plan" })
+  const fork = await host.sessions.fork({ sessionID: parent.id })
+  expect(seen).toEqual([fork.id])
+  expect(await host.sessions.get({ sessionID: fork.id })).toMatchObject({ id: fork.id, fork: { sessionID: parent.id } })
+})
 
 test.each(["configuration", "plugin setup"])(
   "Promise instance %s failure admits nothing, preserves healthy instances, and can be retried",

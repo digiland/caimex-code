@@ -3,6 +3,7 @@ import { existsSync, realpathSync } from "fs"
 import fs from "fs/promises"
 import path from "path"
 import { Effect, Layer } from "effect"
+import { Agent } from "@opencode/core/agent"
 import { App } from "@opencode/core/app"
 import { Bus } from "@opencode/core/bus"
 import { Config } from "@opencode/core/config"
@@ -16,6 +17,7 @@ import { Location } from "@opencode/core/location"
 import { LocationServiceMap } from "@opencode/core/location-service-map"
 import { Model } from "@opencode/core/model"
 import { Permission } from "@opencode/core/permission"
+import { PersistentPty } from "@opencode/core/persistent-pty"
 import { Plugin } from "@opencode/core/plugin"
 import { PluginSupervisor } from "@opencode/core/plugin/supervisor"
 import { Provider } from "@opencode/core/provider"
@@ -33,6 +35,7 @@ import { LayerNode } from "@opencode/util/effect/layer-node"
 import { Global } from "@opencode/util/global"
 import { filesystem } from "@opencode/util/effect/app-node-platform"
 import { tempGlobalLayer } from "./fixture/global"
+import { disabledPersistentPtyLayer } from "./fixture/persistent-pty"
 import { offlineModels } from "./fixture/models"
 import { tmpdir, tmpdirScoped } from "./fixture/tmpdir"
 import { testEffect } from "./lib/effect"
@@ -47,15 +50,21 @@ const canApplySeatbelt =
 const shellPluginSupervisor = makeLocationNode({
   name: "test/shell-sandbox-plugins",
   layer: Layer.effectDiscard(registerToolPlugin(ShellTool.Plugin)),
+  // The services upstream's shell tool needs (as in tool-shell.test.ts).
   deps: [
+    Agent.node,
     Config.node,
     Environment.node,
     FileAccess.node,
+    Flag.node,
     Permission.node,
     Session.node,
     Job.node,
+    Location.node,
     Shell.node,
+    Shell.daemonNode,
     ShellSelect.node,
+    Bus.node,
     Tool.node,
   ],
 })
@@ -63,6 +72,8 @@ const shellPluginSupervisor = makeLocationNode({
 const it = testEffect(
   AppNodeBuilder.build(
     LayerNode.group([
+      PersistentPty.node,
+      Shell.daemonNode,
       Database.node,
       Bus.node,
       Job.node,
@@ -74,6 +85,7 @@ const it = testEffect(
       Global.node,
     ]),
     [
+      PersistentPty.node.replace(disabledPersistentPtyLayer),
       SessionExecution.node.replace(SessionExecution.noopLayer),
       Permission.node.replace(permissionLayer()),
       Global.node.replace(tempGlobalLayer),
