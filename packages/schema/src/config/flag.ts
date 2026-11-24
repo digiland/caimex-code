@@ -16,5 +16,8 @@ export const registry = {
   schedules: "Enable experimental scheduled tasks that wake a session with a prompt.",
   artifacts: "Enable experimental artifacts backed by pluggable providers.",
   codemode_vm: "Run the Code Mode execute tool on the experimental bytecode VM instead of the legacy interpreter.",
+  shell_sandbox:
+    "Run shell tool commands inside an OS sandbox (macOS Seatbelt / Linux bubblewrap) restricted to the workspace with network disabled by default.",
+  subagent_worktree: "Allow the subagent tool to run child sessions in isolated git worktrees.",
 } as const satisfies Record<string, string>
 export type Key = keyof typeof registry

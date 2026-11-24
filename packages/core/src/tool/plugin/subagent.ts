@@ -1,26 +1,42 @@
 export * as SubagentTool from "./subagent.js"
 
+import path from "path"
 import { ToolFailure } from "@opencode/ai/effect"
 import type { Context } from "@opencode/plugin/effect/plugin"
 import type { SessionHooks } from "@opencode/plugin/effect/session"
-import { Effect, Predicate, Schema } from "effect"
+import { AppProcess } from "@opencode/util/process"
+import { Effect, Option, Predicate, Schema } from "effect"
+import { ChildProcess } from "effect/process"
 import { Agent } from "../../agent.js"
+import { App } from "../../app.js"
 import { Config } from "../../config.js"
+import { Flag } from "../../flag.js"
+import { Git } from "../../git.js"
 import { Job } from "../../job.js"
+import { Location } from "../../location.js"
 import { Model } from "../../model.js"
 import { Permission } from "../../permission.js"
 import { Session } from "../../session.js"
 import { SessionSchema } from "../../session/schema.js"
 import { SubagentCompletion } from "../../session/subagent-completion.js"
 import { SubagentJob } from "../../session/subagent-job.js"
+import { Slug } from "../../util/slug.js"
+import { Worktree } from "../../worktree.js"
 
 export const name = "subagent"
 
-const backgroundResult = (sessionID: SessionSchema.ID) => ({
+type WorktreeInfo = {
+  readonly directory: string
+  readonly branch: string
+}
+
+const backgroundResult = (sessionID: SessionSchema.ID, worktree?: WorktreeInfo) => ({
   sessionID,
   status: "running" as const,
+  ...(worktree ? { worktree } : {}),
   output: [
     `The subagent is working in the background (sessionID: ${sessionID}). You will be notified automatically when it finishes.`,
+    ...(worktree ? [`Isolated worktree directory: ${worktree.directory} (branch: ${worktree.branch}).`] : []),
     "DO NOT sleep, poll for progress, ask the subagent for status, or duplicate this subagent's work; avoid working with the same files or topics it is using.",
     "Work on non-overlapping tasks, or briefly tell the user what you launched and end your response.",
     "To send it follow-ups or change its instructions while it runs, call subagent again with this sessionID.",
@@ -45,12 +61,22 @@ export const Input = Schema.Struct({
     description:
       "Run the subagent in the background and return immediately. You will be notified when it completes. DO NOT sleep, poll, or proactively check on its progress.",
   }),
+  workspace: Schema.optionalKey(Schema.Literals(["inherit", "worktree"])).annotate({
+    description:
+      'Workspace mode for a new subagent session. "inherit" (default) shares the parent workspace; "worktree" creates an isolated git worktree for the child session.',
+  }),
 })
 
 export const Output = Schema.Struct({
   sessionID: SessionSchema.ID,
   status: Schema.Literals(["completed", "running"]),
   output: Schema.String,
+  worktree: Schema.optionalKey(
+    Schema.Struct({
+      directory: Schema.String,
+      branch: Schema.String,
+    }),
+  ),
 })
 export const description = [
   "Spawns an agent in a child session to work on the specified task.",
@@ -67,10 +93,13 @@ export const Plugin = {
     const sessions = yield* Session.Service
     const jobs = yield* Job.Service
     const agents = yield* Agent.Service
+    const app = yield* App.Metadata
     const config = yield* Config.Service
     const permission = yield* Permission.Service
     const models = yield* Model.Service
     const subagents = yield* SubagentJob.Service
+    const worktrees = yield* Worktree.Service
+    const processService = yield* Effect.serviceOption(AppProcess.Service)
 
     const resolveModel = Effect.fn("SubagentTool.resolveModel")(function* (input: string) {
       const ref = yield* Effect.try({
@@ -182,6 +211,30 @@ export const Plugin = {
               }
 
               const model = override ?? agent.model ?? parent.model
+              const createdWorktree =
+                existing === undefined && input.workspace === "worktree"
+                  ? yield* Effect.gen(function* () {
+                      const enabled = yield* Flag.enabled("subagent_worktree").pipe(
+                        Effect.provideService(Config.Service, config),
+                        Effect.provideService(App.Metadata, app),
+                      )
+                      if (!enabled)
+                        return yield* new ToolFailure({
+                          message:
+                            'Worktree-isolated subagents are disabled. Enable "experimental.subagent_worktree" in config (or set OPENCODE_FLAGS=subagent_worktree) to use workspace="worktree".',
+                        })
+                      const created = yield* worktrees
+                        .create({
+                          projectID: parent.projectID,
+                          name: worktreeSlug(input.description),
+                        })
+                        .pipe(Effect.mapError((error) => new ToolFailure({ message: worktreeFailure(error), error })))
+                      const branch = yield* ensureWorktreeBranch(processService, created.directory)
+                      return { directory: created.directory, branch } as const
+                    })
+                  : undefined
+              const worktree =
+                createdWorktree ?? (existing !== undefined ? readWorktreeMetadata(existing.metadata) : undefined)
               const child =
                 existing ??
                 (yield* sessions
@@ -190,6 +243,18 @@ export const Plugin = {
                     title: input.description,
                     agent: agent.id,
                     model,
+                    ...(createdWorktree
+                      ? {
+                          location: Location.Ref.make({ directory: createdWorktree.directory }),
+                          metadata: {
+                            ...parent.metadata,
+                            subagentWorktree: {
+                              directory: createdWorktree.directory,
+                              branch: createdWorktree.branch,
+                            },
+                          },
+                        }
+                      : {}),
                   })
                   .pipe(
                     Effect.mapError(
@@ -228,7 +293,7 @@ export const Plugin = {
 
               if (background) {
                 yield* subagents.background(recovery)
-                return backgroundResult(child.id)
+                return backgroundResult(child.id, worktree)
               }
 
               const result = yield* jobs.block({ id: child.id, sessionID: context.sessionID }).pipe(
@@ -240,7 +305,7 @@ export const Plugin = {
               )
               if (result?.type === "backgrounded") {
                 yield* subagents.notify(recovery, result.info.started_at)
-                return backgroundResult(child.id)
+                return backgroundResult(child.id, worktree)
               }
               // Failure surfaces keep the sessionID visible so the model can continue the child.
               if (result?.info.status === "error")
@@ -253,15 +318,20 @@ export const Plugin = {
                 sessionID: child.id,
                 status: "completed" as const,
                 output: result?.info.output ?? SubagentCompletion.NO_TEXT,
+                ...(worktree ? { worktree } : {}),
               }
             }).pipe(
               Effect.map((output) => ({
                 output,
                 content:
                   output.status === "completed"
-                    ? `<subagent sessionID="${output.sessionID}" state="completed">\n${output.output}\n</subagent>`
+                    ? `<subagent sessionID="${output.sessionID}" state="completed"${output.worktree ? ` worktree="${output.worktree.directory}" branch="${output.worktree.branch}"` : ""}>\n${output.output}\n</subagent>`
                     : output.output,
-                metadata: { sessionID: output.sessionID, status: output.status },
+                metadata: {
+                  sessionID: output.sessionID,
+                  status: output.status,
+                  ...(output.worktree ? { worktree: output.worktree } : {}),
+                },
               })),
             ),
         }),
@@ -309,3 +379,79 @@ export const Plugin = {
     yield* ctx.session.hook("generate", hook)
   }),
 }
+
+function worktreeSlug(description: string) {
+  const slug = description
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40)
+    .replace(/-+$/, "")
+  return slug || Slug.create()
+}
+
+function worktreeFailure(error: unknown) {
+  if (error instanceof Worktree.DirectoryUnavailableError)
+    return `Unable to create isolated worktree: "${error.directory}" is not an available git repository.`
+  if (error instanceof Worktree.SourceDirectoryNotFoundError)
+    return "Unable to create isolated worktree: source directory is not tracked for this project (is this a git repository?)."
+  if (error instanceof Git.WorktreeError || error instanceof Worktree.OperationError)
+    return `Unable to create isolated worktree: ${error.message}`
+  return "Unable to create isolated worktree for subagent."
+}
+
+function readWorktreeMetadata(metadata: SessionSchema.Metadata | undefined): WorktreeInfo | undefined {
+  const value = metadata?.subagentWorktree
+  if (!Predicate.isObject(value)) return undefined
+  if (typeof value.directory !== "string" || typeof value.branch !== "string") return undefined
+  return { directory: value.directory, branch: value.branch }
+}
+
+const ensureWorktreeBranch = Effect.fn("SubagentTool.ensureWorktreeBranch")(function* (
+  processOpt: Option.Option<AppProcess.Interface>,
+  directory: string,
+) {
+  const fallback = path.basename(directory)
+  if (Option.isNone(processOpt)) return fallback
+  const proc = processOpt.value
+  const current = yield* proc
+    .run(
+      ChildProcess.make("git", ["symbolic-ref", "--quiet", "--short", "HEAD"], {
+        cwd: directory,
+        extendEnv: true,
+        stdin: "ignore",
+      }),
+    )
+    .pipe(Effect.option)
+  if (Option.isSome(current) && current.value.exitCode === 0) {
+    const branch = current.value.stdout.toString("utf8").trim()
+    if (branch) return branch
+  }
+  const gitDir = yield* proc
+    .run(ChildProcess.make("git", ["rev-parse", "--git-dir"], { cwd: directory, extendEnv: true, stdin: "ignore" }))
+    .pipe(Effect.option)
+  if (Option.isNone(gitDir) || gitDir.value.exitCode !== 0) return fallback
+  const candidate = `subagent/${fallback}`
+  const created = yield* proc
+    .run(
+      ChildProcess.make("git", ["checkout", "-b", candidate], {
+        cwd: directory,
+        extendEnv: true,
+        stdin: "ignore",
+      }),
+    )
+    .pipe(Effect.option)
+  if (Option.isSome(created) && created.value.exitCode === 0) return candidate
+  const unique = `${candidate}-${Slug.create()}`
+  const retried = yield* proc
+    .run(
+      ChildProcess.make("git", ["checkout", "-b", unique], {
+        cwd: directory,
+        extendEnv: true,
+        stdin: "ignore",
+      }),
+    )
+    .pipe(Effect.option)
+  if (Option.isSome(retried) && retried.value.exitCode === 0) return unique
+  return fallback
+})

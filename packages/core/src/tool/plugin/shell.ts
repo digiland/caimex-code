@@ -5,10 +5,14 @@ import type { Context } from "@opencode/plugin/effect/plugin"
 import type { SessionHooks } from "@opencode/plugin/effect/session"
 import type { ShellCreateBefore } from "@opencode/plugin/effect/shell"
 import type { Tool } from "@opencode/schema/tool"
-import { Deferred, Effect, Schema, Scope } from "effect"
+import { Deferred, Effect, Option, Schema, Scope } from "effect"
+import { App } from "../../app.js"
+import { Config } from "../../config.js"
 import { Environment } from "../../environment/index.js"
+import { Flag } from "../../flag.js"
 import { Job } from "../../job.js"
 import { FileAccess } from "../../file-access.js"
+import { Location } from "../../location.js"
 import { Permission } from "../../permission.js"
 import { NonNegativeInt } from "../../schema.js"
 import { Session } from "../../session.js"
@@ -56,6 +60,13 @@ export const Input = Schema.Struct({
     description:
       "Run the command in the background and return immediately (useful for dev servers and long-running builds). You do not need to use '&' at the end of the command when using this parameter. You will be notified when it completes. DO NOT poll for completion.",
   }),
+  sandbox: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      "Run the command inside an OS-level sandbox restricted to the workspace. Defaults to the shell_sandbox feature flag.",
+  }),
+  allow_network: Schema.optionalKey(Schema.Boolean).annotate({
+    description: "Allow network access inside the OS-level sandbox. Defaults to false.",
+  }),
 })
 
 const StructuredOutput = Schema.Struct({
@@ -64,6 +75,7 @@ const StructuredOutput = Schema.Struct({
   shellID: Schema.optionalKey(Schema.String),
   truncated: Schema.Boolean,
   timeout: Schema.optionalKey(Schema.Boolean),
+  sandboxed: Schema.optionalKey(Schema.Boolean),
 })
 
 const Output = Schema.Struct({
@@ -87,15 +99,17 @@ const toolResult = (output: Output, timeout?: number) => {
       status: output.status,
       ...ShellResult.metadata(output),
       ...(output.shellID !== undefined ? { shellID: output.shellID } : {}),
+      ...(output.sandboxed !== undefined ? { sandboxed: output.sandboxed } : {}),
     },
   }
 }
 
-const backgroundResult = (shellID: string, file: string) => ({
+const backgroundResult = (shellID: string, file: string, sandboxed?: boolean) => ({
   output: `Command moved to the background (shell ID: ${shellID}).\nOutput is streaming to: ${file}`,
   shellID,
   truncated: false,
   status: "running" as const,
+  ...(sandboxed !== undefined ? { sandboxed } : {}),
 })
 
 export const Plugin = {
@@ -104,6 +118,9 @@ export const Plugin = {
     const sessions = yield* Session.Service
     const jobs = yield* Job.Service
     const scope = yield* Scope.Scope
+    const app = yield* App.Metadata
+    const config = yield* Effect.serviceOption(Config.Service)
+    const location = yield* Effect.serviceOption(Location.Service)
     const environment = yield* Environment.Service
     const access = yield* FileAccess.Service
     const shell = yield* Shell.Service
@@ -187,12 +204,23 @@ export const Plugin = {
             const timeout = input.background === true ? (input.timeout ?? 0) : (input.timeout ?? DEFAULT_TIMEOUT_MS)
             let finalTimeout = timeout
             return Effect.gen(function* () {
+              const flagEnabled = yield* Flag.enabled("shell_sandbox").pipe(
+                Option.isSome(config) ? Effect.provideService(Config.Service, config.value) : (effect) => effect,
+                Effect.provideService(App.Metadata, app),
+              )
+              const useSandbox = input.sandbox === true || (flagEnabled && input.sandbox !== false)
+              const workspace = Option.isSome(location) ? location.value.directory : ctx.location.directory
               const info = yield* shell.create(
                 {
                   command: input.command,
                   cwd: input.workdir,
                   timeout,
                   shell: yield* compatibleShell,
+                  sandbox: {
+                    enabled: useSandbox,
+                    workdir: workspace,
+                    allowNetwork: input.allow_network === true,
+                  },
                   metadata: { sessionID: context.sessionID },
                 },
                 (invocation) =>
@@ -204,13 +232,23 @@ export const Plugin = {
                     finalTimeout = yield* prepare(invocation, context)
                   }),
               )
+              const sandboxed =
+                typeof info.metadata.sandboxed === "boolean"
+                  ? info.metadata.sandboxed
+                  : input.sandbox === false
+                    ? false
+                    : undefined
               yield* context.progress({ shellID: info.id })
 
               const settled = yield* Deferred.make<Output>()
               const run = Effect.gen(function* () {
                 const result = yield* shell.result(info)
                 if (!result.capture) return yield* new Shell.NotFoundError({ id: info.id })
-                return { ...ShellResult.output(result), status: "completed" as const }
+                return {
+                  ...ShellResult.output(result),
+                  status: "completed" as const,
+                  ...(sandboxed !== undefined ? { sandboxed } : {}),
+                }
               }).pipe(
                 Effect.tap((output) => Deferred.succeed(settled, output)),
                 Effect.map((output) => resultMessages(output, finalTimeout).join("\n\n")),
@@ -234,7 +272,7 @@ export const Plugin = {
               if (input.background === true) {
                 yield* jobs.background(job.id)
                 yield* notifyWhenDone(context.sessionID, job.id, info.id, info.command, settled)
-                return backgroundResult(info.id, info.file)
+                return backgroundResult(info.id, info.file, sandboxed)
               }
 
               const result = yield* jobs
@@ -244,7 +282,7 @@ export const Plugin = {
                 yield* shell.timeout(info.id, 0)
                 finalTimeout = 0
                 yield* notifyWhenDone(context.sessionID, job.id, info.id, info.command, settled)
-                return backgroundResult(info.id, info.file)
+                return backgroundResult(info.id, info.file, sandboxed)
               }
               if (result?.info.status === "error")
                 return yield* Effect.fail(new Error(result.info.error ?? "Command failed"))

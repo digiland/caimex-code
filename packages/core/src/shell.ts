@@ -22,6 +22,7 @@ import { SessionSchema } from "./session/schema.js"
 import { Config } from "./config.js"
 import { ToolOutput } from "./tool-output.js"
 import { ShellResult } from "./shell/result.js"
+import { ShellSandbox } from "./shell/sandbox.js"
 
 export class NotFoundError extends Schema.TaggedError<NotFoundError>()("Shell.NotFoundError", {
   id: Shell.ID,
@@ -36,6 +37,12 @@ export const DIRECTORY = "shell"
 type Info = Shell.Info
 type CreateInput = Shell.CreateInput & {
   shell?: string
+  sandbox?: {
+    enabled: boolean
+    workdir?: string
+    extraWritable?: readonly string[]
+    allowNetwork?: boolean
+  }
 }
 
 type Active = {
@@ -311,6 +318,20 @@ const layer = () =>
         const id = Shell.ID.ascending()
         const args = ShellSelect.args(invocation.shell, invocation.command)
         const file = path.join(outputDir, `${id}.out`)
+        const workdir = input.sandbox?.workdir ?? invocation.cwd
+        const extraWritable =
+          invocation.cwd !== workdir ? [invocation.cwd, ...(input.sandbox?.extraWritable ?? [])] : input.sandbox?.extraWritable
+        const wrapped = input.sandbox?.enabled
+          ? ShellSandbox.wrap({
+              shell: invocation.shell,
+              args,
+              workdir,
+              extraWritable,
+              allowNetwork: input.sandbox.allowNetwork,
+            })
+          : undefined
+        const spawnCommand = wrapped ? wrapped.command : invocation.shell
+        const spawnArgs = wrapped ? wrapped.args : args
 
         const info: Info = {
           id,
@@ -319,7 +340,10 @@ const layer = () =>
           cwd: invocation.cwd,
           shell: invocation.shell,
           file,
-          metadata: input.metadata ?? {},
+          metadata: {
+            ...input.metadata,
+            ...(wrapped !== undefined ? { sandboxed: wrapped.sandboxed } : {}),
+          },
           time: { started: Date.now() },
         }
 
@@ -332,7 +356,7 @@ const layer = () =>
             Effect.gen(function* () {
               const handle = yield* environment.spawner
                 .spawn(
-                  ChildProcess.make(invocation.shell, args, {
+                  ChildProcess.make(spawnCommand, spawnArgs, {
                     cwd: invocation.cwd,
                     env: invocation.env,
                     stdin: "ignore",
