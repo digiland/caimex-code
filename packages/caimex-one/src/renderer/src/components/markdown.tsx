@@ -13,6 +13,25 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
   node.setAttribute("rel", "noopener noreferrer")
 })
 
+const COPY_ICON =
+  '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.6"/><path d="M10.5 5.5V3.6c0-.9-.7-1.6-1.6-1.6H3.6C2.7 2 2 2.7 2 3.6v5.3c0 .9.7 1.6 1.6 1.6h1.9"/></svg>'
+const CHECK_ICON =
+  '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+
+const SHELL = new Set(["bash", "sh", "shell", "zsh", "console", "terminal"])
+
+// A shell block that shows prompts ("$ npm test" and its output) copies only the
+// commands, so what lands in the terminal runs. Other blocks copy as written.
+export function copyable(text: string, tag: string | undefined) {
+  if (!SHELL.has((tag ?? "").toLowerCase())) return text
+  const lines = text.split("\n")
+  if (!lines.some((line) => /^\s*[$%] /.test(line))) return text
+  return lines
+    .filter((line) => /^\s*[$%] /.test(line))
+    .map((line) => line.replace(/^\s*[$%] /, ""))
+    .join("\n")
+}
+
 // Code blocks get a language label, a copy button and highlighting. Highlighting waits
 // for the text to settle, so a streaming reply isn't re-coloured on every chunk; each
 // new render replaces the DOM, and a stale result is dropped once its block is gone.
@@ -30,11 +49,17 @@ function enhance(root: HTMLElement) {
     const label = document.createElement("span")
     label.textContent = tag ?? ""
     const copy = document.createElement("button")
-    copy.textContent = "Copy"
+    copy.type = "button"
+    const show = (done: boolean) => {
+      copy.innerHTML = (done ? CHECK_ICON : COPY_ICON) + `<span>${done ? "Copied" : "Copy"}</span>`
+      copy.classList.toggle("copied", done)
+    }
+    show(false)
+    copy.title = SHELL.has(tag ?? "") ? "Copy the commands" : "Copy"
     copy.onclick = () =>
-      void navigator.clipboard.writeText(text).then(() => {
-        copy.textContent = "Copied"
-        setTimeout(() => (copy.textContent = "Copy"), 1500)
+      void navigator.clipboard.writeText(copyable(text, tag)).then(() => {
+        show(true)
+        setTimeout(() => show(false), 1500)
       })
     bar.append(label, copy)
     pre.replaceWith(block)

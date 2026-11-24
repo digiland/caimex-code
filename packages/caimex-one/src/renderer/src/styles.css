@@ -1200,23 +1200,34 @@ pre .hunk {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  height: 28px;
-  padding: 0 6px 0 12px;
+  height: 30px;
+  padding: 0 4px 0 12px;
   border-bottom: 1px solid var(--code-line);
   background: var(--code-head);
-  color: rgba(230, 237, 255, 0.55);
-  font: 12px var(--mono);
+  color: var(--muted);
+  font: 11.5px var(--ui);
   user-select: none;
 }
 .codeblock-bar button {
-  padding: 2px 8px;
-  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
   font: 12px var(--ui);
-  color: rgba(230, 237, 255, 0.7);
+  color: var(--muted);
 }
 .codeblock-bar button:hover {
-  background: rgba(230, 237, 255, 0.1);
-  color: #fff;
+  background: var(--hover);
+  color: var(--text);
+}
+.codeblock-bar button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.codeblock-bar button.copied {
+  color: var(--mint-ink, var(--text));
 }
 .md table {
   border-collapse: collapse;
@@ -1241,6 +1252,21 @@ pre .hunk {
 .shiki span {
   color: var(--shiki-dark);
   background: none !important;
+}
+/* Shiki wraps each line in span.line, which the transcript's one-line tool rows also
+   use; without this a code line becomes a 26px flex row with gaps between its words. */
+.shiki .line {
+  display: inline;
+  height: auto;
+  width: auto;
+  padding: 0;
+  margin: 0;
+  gap: 0;
+  border-radius: 0;
+  font-size: inherit;
+}
+.shiki .line:hover {
+  background: none;
 }
 @media (prefers-color-scheme: light) {
   .shiki,
