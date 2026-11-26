@@ -725,7 +725,7 @@ function Account(props: { ws: Workspace; onConnections: () => void }) {
               ? "Not signed in"
               : "Checking…"
         }
-        hint="Your Caimex sign-in is shared with the caimex command line and Caimex Code."
+        hint="Models, web search and voice come through this account."
       >
         <Show when={props.ws.signedIn() === false}>
           <button class="button primary" onClick={() => void props.ws.signIn()}>

@@ -581,7 +581,12 @@ function Shell(props: { api: Api; reconnect: () => void }) {
 // and whether the service is there. Nothing in it needs acting on, so it stays small.
 function StatusBar(props: { ws: Workspace }) {
   const ws = props.ws
-  const session = () => ws.current()
+  // Only the thread on screen: the Agents start page and an agent's profile show none.
+  const session = () => {
+    const current = ws.current()
+    if (ws.tab() === "agents" && (current?.agent ?? "build") !== ws.agentFocus()) return undefined
+    return current
+  }
   const working = () => ws.sessions.list.filter((item) => ws.busy(item.id) && !ws.waiting().has(item.id)).length
   return (
     <footer class="status">

@@ -172,7 +172,7 @@ export function Approvals(props: {
               <p class="empty">
                 {items.loading
                   ? "Checking waiting threads…"
-                  : "No pending approvals or questions. Scheduled jobs set to hold and paused threads appear here."}
+                  : "Nothing needs you. Questions from threads, and automations set to wait for your OK, show up here."}
               </p>
             }
           >

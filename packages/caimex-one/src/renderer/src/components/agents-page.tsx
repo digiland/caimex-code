@@ -181,7 +181,22 @@ export function AgentList(props: { ws: Workspace; onNew: () => void }) {
           <For each={builtInRows()}>{(row) => <ContactRow row={row} />}</For>
         </Show>
         <Show when={rows().length === 0}>
-          <p class="empty">No matching agents.</p>
+          <Switch>
+            <Match when={query()}>
+              <p class="empty">No agents match "{query()}".</p>
+            </Match>
+            <Match when={ws.catalogFailed()}>
+              <div class="empty">
+                <p>Couldn't load agents from the Caimex service.</p>
+                <button class="button" onClick={() => ws.refreshCatalog()}>
+                  Try again
+                </button>
+              </div>
+            </Match>
+            <Match when={true}>
+              <p class="empty">Loading agents…</p>
+            </Match>
+          </Switch>
         </Show>
       </nav>
     </>

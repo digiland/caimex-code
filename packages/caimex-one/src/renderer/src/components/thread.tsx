@@ -153,7 +153,7 @@ export function Thread(props: {
               />
             }
           >
-            <button class="title-button" title="Rename" onClick={() => setRenaming(true)}>
+            <button class="title-button" title="Double-click to rename" onDblClick={() => setRenaming(true)}>
               {ws.threadTitle(id())}
             </button>
           </Show>
@@ -197,6 +197,7 @@ export function Thread(props: {
             align="right"
             title="More"
             items={[
+              { id: "rename", label: "Rename" },
               { id: "fork", label: "Duplicate thread" },
               { id: "compact", label: "Summarize to free up room", detail: "For when a long thread runs out of space" },
               { id: "markdown", label: "Copy thread as Markdown" },
@@ -204,6 +205,7 @@ export function Thread(props: {
               { id: "copy", label: "Copy thread ID" },
             ]}
             onPick={(action) => {
+              if (action === "rename") setRenaming(true)
               if (action === "fork") void ws.fork(id())
               if (action === "compact") ws.compact(id())
               if (action === "markdown") ws.copyMarkdown(id())

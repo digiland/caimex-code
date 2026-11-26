@@ -86,6 +86,7 @@ export function createWorkspace(api: () => Api, reconnect: () => void) {
     models: [],
     agents: [],
   })
+  const [catalogFailed, setCatalogFailed] = createSignal(false)
   const [signedIn, setSignedIn] = createSignal<boolean>()
   // The Caimex sign-in in use: every stored Caimex credential (signing out removes them
   // all, or an older one would quietly take over) and a label worth showing. The service
@@ -218,25 +219,33 @@ export function createWorkspace(api: () => Api, reconnect: () => void) {
     listTimer = setTimeout(() => void refreshSessions(), 200)
   }
 
-  async function refreshCatalog() {
+  // A service that has just started can refuse these for a moment. A failed look is
+  // tried again a few times, then left for the person to retry (see `catalogFailed`).
+  let catalogRetry: ReturnType<typeof setTimeout> | undefined
+  async function refreshCatalog(attempt = 0): Promise<void> {
+    clearTimeout(catalogRetry)
+    let failed = false
     const [models, agents, fallback, own] = await Promise.all([
       api()
         .models()
-        .catch(() => [] as Model[]),
+        .catch(() => ((failed = true), [] as Model[])),
       api()
         .agents()
-        .catch(() => [] as Agent[]),
+        .catch(() => ((failed = true), [] as Agent[])),
       api()
         .defaultModel()
         .catch(() => undefined),
       window.caimex.agents.list().catch(() => [] as OwnAgent[]),
     ])
     setOwnAgents(own)
-    setCatalog({
-      models: models.filter(isChatModel),
-      agents,
-      fallback: fallback && { id: fallback.id, providerID: fallback.providerID },
-    })
+    // Keep what an earlier look found rather than emptying the lists on a failed one.
+    setCatalog((before) => ({
+      models: failed && !models.length ? before.models : models.filter(isChatModel),
+      agents: failed && !agents.length ? before.agents : agents,
+      fallback: fallback ? { id: fallback.id, providerID: fallback.providerID } : before.fallback,
+    }))
+    setCatalogFailed(failed)
+    if (failed && attempt < 5) catalogRetry = setTimeout(() => void refreshCatalog(attempt + 1), 1000 * 2 ** attempt)
   }
 
   // A daemon that has just started can 404 the account for a moment, or list it before
@@ -833,6 +842,7 @@ export function createWorkspace(api: () => Api, reconnect: () => void) {
       }
     },
     refreshCatalog: () => void refreshCatalog(),
+    catalogFailed,
     // Show one agent's latest conversation, or a fresh one if there is none yet.
     focusAgent(agent: string) {
       setAgentFocus(agent)
