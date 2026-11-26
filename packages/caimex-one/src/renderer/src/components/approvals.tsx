@@ -54,7 +54,6 @@ function jobInfo(session: Session | undefined): JobMeta | undefined {
 export function Approvals(props: {
   ws: Workspace
   onOpen: (sessionID: string) => void
-  onClose: () => void
 }) {
   const ws = props.ws
   const [busyID, setBusyID] = createSignal<string>()
@@ -139,30 +138,13 @@ export function Approvals(props: {
   }
 
   return (
-    <div class="overlay" onMouseDown={props.onClose}>
-      <div
-        class="dialog library"
-        onMouseDown={(event) => event.stopPropagation()}
-        onKeyDown={(event) => event.key === "Escape" && props.onClose()}
-      >
-        <header>
-          <div class="approvals-title">
-            <Icon name="shield" size={16} />
-            <h2>Approvals</h2>
-            <Show when={list().length > 0}>
-              <span class="count">{list().length}</span>
-            </Show>
-          </div>
-          <div class="approvals-head-actions">
-            <button class="button quiet" onClick={refresh} disabled={items.loading}>
-              {items.loading ? "Refreshing…" : "Refresh"}
-            </button>
-            <button class="ghost" title="Close" onClick={props.onClose}>
-              <Icon name="close" size={14} />
-            </button>
-          </div>
-        </header>
-        <div class="library-body">
+    <div class="approvals">
+      <div class="approvals-head-actions">
+        <button class="button quiet" onClick={refresh} disabled={items.loading}>
+          {items.loading ? "Refreshing…" : "Refresh"}
+        </button>
+      </div>
+        <div class="approvals-body">
           <Show when={error()}>
             <p class="lib-error">{error()}</p>
           </Show>
@@ -271,7 +253,6 @@ export function Approvals(props: {
             </div>
           </Show>
         </div>
-      </div>
     </div>
   )
 }

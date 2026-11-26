@@ -7,7 +7,6 @@ import { prefs } from "../prefs"
 import { NEW, type Workspace } from "../workspace"
 import { AgentList } from "./agents-page"
 import type { LibraryTab } from "./library"
-import type { BrowseTab } from "./browse"
 import { CaimexMark } from "./sign-in"
 import { Menu } from "./menu"
 import type { Section } from "./settings"
@@ -24,11 +23,11 @@ export function Sidebar(props: {
   ws: Workspace
   theme: Theme
   onTheme: (theme: Theme) => void
-  onBrowse: (tab: BrowseTab) => void
   onSettings: (section?: Section) => void
-  onPalette: () => void
   onLibrary: (tab?: LibraryTab) => void
-  onApprovals: () => void
+  libraryOpen: boolean
+  // A thread, a tab or New picked while the Library has the stage: give it back.
+  onLeaveLibrary: () => void
   onNewAgent: () => void
   onDelete: (session: Session) => void
   updateReady?: { version: string }
@@ -134,7 +133,22 @@ export function Sidebar(props: {
   })
 
   return (
-    <aside class="sidebar" data-ui="sidebar">
+    <aside
+      class="sidebar"
+      data-ui="sidebar"
+      ref={(element) =>
+        element.addEventListener(
+          "click",
+          (event) => {
+            if (!props.libraryOpen) return
+            const target = event.target as HTMLElement
+            if (target.closest("[data-ui=thread-row], [role=tab], .new-row, .new-thread, .project-group-add"))
+              props.onLeaveLibrary()
+          },
+          true,
+        )
+      }
+    >
       <div class="drag sidebar-top" />
       <div class="sidebar-head">
         <div class="tabs" data-ui="tabs" role="tablist">
@@ -160,13 +174,25 @@ export function Sidebar(props: {
           </For>
         </div>
       </div>
+      <Show when={ws.waiting().size > 0}>
+        <button
+          class="needs-you"
+          onClick={() => props.onLibrary("approvals")}
+        >
+          <span class="needs-you-dot" />
+          <span>
+            {ws.waiting().size} {ws.waiting().size === 1 ? "thread needs" : "threads need"} you
+          </span>
+          <Icon name="right" size={12} />
+        </button>
+      </Show>
       <Show when={ws.tab() !== "agents"} fallback={<AgentList ws={ws} onNew={props.onNewAgent} />}>
         <>
           <div class="sidebar-head">
             <nav class="sidebar-menu" aria-label="Chat">
               <button
-                class="sidebar-menu-row"
-                classList={{ current: ws.selected() === NEW }}
+                class="sidebar-menu-row new-row"
+                classList={{ current: ws.selected() === NEW && !props.libraryOpen }}
                 onClick={() => ws.select(NEW)}
               >
                 <Icon name="plus" size={16} />
@@ -185,25 +211,6 @@ export function Sidebar(props: {
               >
                 <Icon name="search" size={16} />
                 <span>Search</span>
-              </button>
-              <button class="sidebar-menu-row" onClick={() => props.onBrowse("artifacts")}>
-                <Icon name="copy" size={16} />
-                <span>Artifacts</span>
-              </button>
-              <button class="sidebar-menu-row" onClick={() => props.onBrowse("projects")}>
-                <Icon name="folder" size={16} />
-                <span>Projects</span>
-              </button>
-              <button class="sidebar-menu-row" onClick={() => props.onLibrary("scheduled")}>
-                <Icon name="clock" size={16} />
-                <span>Automations</span>
-              </button>
-              <button class="sidebar-menu-row" onClick={props.onApprovals}>
-                <Icon name="shield" size={16} />
-                <span>Approvals</span>
-                <Show when={ws.waiting().size > 0}>
-                  <span class="sidebar-badge">{ws.waiting().size}</span>
-                </Show>
               </button>
             </nav>
             <Show when={searching()}>
@@ -347,6 +354,18 @@ export function Sidebar(props: {
         </>
       </Show>
 
+      <nav class="sidebar-menu library-link" aria-label="Library">
+        <button
+          class="sidebar-menu-row"
+          classList={{ current: props.libraryOpen }}
+          title="Artifacts, projects, automations, connections, skills and memory"
+          onClick={() => props.onLibrary()}
+        >
+          <Icon name="book" size={16} />
+          <span>Library</span>
+          <kbd>{keys("⌘L")}</kbd>
+        </button>
+      </nav>
       <Show when={props.updateReady}>
         {(ready) => (
           <button
@@ -374,12 +393,6 @@ export function Sidebar(props: {
               {ws.signedIn() ? "Signed in" : ws.signedIn() === false ? "Sign in" : "Checking…"}
             </span>
           </span>
-        </button>
-        <button class="foot-button icon" onClick={props.onPalette} title={keys("Go to anything (⌘K)")}>
-          <Icon name="search" size={15} />
-        </button>
-        <button class="foot-button icon" onClick={() => props.onLibrary()} title={keys("Connections, skills and memory (⌘L)")}>
-          <Icon name="plug" size={15} />
         </button>
         <Menu
           class="foot-button icon"

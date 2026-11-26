@@ -2,7 +2,6 @@ import { createEffect, createResource, createSignal, For, Match, on, onCleanup, 
 import { createApi, type Agent, type Api, type Connection, type OwnAgent, type Session, type Theme } from "./api"
 import { AgentEditorPage } from "./components/agents"
 import { AgentStage, nameOf } from "./components/agents-page"
-import { Approvals } from "./components/approvals"
 import { Composer } from "./components/composer"
 import { AccessPicker, ModelPicker } from "./components/pickers"
 import { Home } from "./components/home"
@@ -10,7 +9,6 @@ import { Settings, type Section } from "./components/settings"
 import { SignInDialog, SignInScreen } from "./components/sign-in"
 import { prefs } from "./prefs"
 import { ImageStudio } from "./components/images"
-import { Browse, type BrowseTab } from "./components/browse"
 import { Library, type LibraryTab } from "./components/library"
 import { Palette } from "./components/palette"
 import { Panel } from "./components/panel"
@@ -117,11 +115,9 @@ function Shell(props: { api: Api; reconnect: () => void }) {
   }
   const [deleting, setDeleting] = createSignal<Session>()
   const [shortcutsOpen, setShortcutsOpen] = createSignal(false)
-  const [approvalsOpen, setApprovalsOpen] = createSignal(false)
   const [libraryOpen, setLibraryOpenSignal] = createSignal(false)
   const [updateReady, setUpdateReady] = createSignal<{ version: string }>()
-  const [browse, setBrowse] = createSignal<BrowseTab>()
-  const [libraryTab, setLibraryTab] = createSignal<LibraryTab>()
+  const [libraryTab, setLibraryTab] = createSignal<LibraryTab>("artifacts")
   // The agent an automation is being made for, when Automations was opened from its profile.
   const [automationAgent, setAutomationAgent] = createSignal<{ id: string; at: number }>()
   const [agentEdit, setAgentEdit] = createSignal<{ agent?: OwnAgent; base?: Agent }>()
@@ -137,8 +133,9 @@ function Shell(props: { api: Api; reconnect: () => void }) {
     ws.setTab("agents")
     setAgentEdit(start)
   }
+  // With no section named, the Library opens on what needs the person, if anything does.
   const setLibraryOpen = (open: boolean, tab?: LibraryTab) => {
-    setLibraryTab(tab)
+    setLibraryTab(tab ?? (ws.waiting().size > 0 ? "approvals" : libraryTab()))
     setAutomationAgent(undefined)
     setLibraryOpenSignal(open)
   }
@@ -151,7 +148,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
   }
   // From Artifacts: go to the thread that made it, with its Made panel already open.
   const openFromBrowse = (session: Session, path?: string) => {
-    setBrowse(undefined)
+    setLibraryOpen(false)
     ws.select(session.id)
     if (!path) return
     setPanelOpen(true)
@@ -187,9 +184,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
         if (ws.signInFlow()) return ws.closeSignIn()
         if (shortcutsOpen()) return setShortcutsOpen(false)
         if (studio()) return setStudio(undefined)
-        if (approvalsOpen()) return setApprovalsOpen(false)
         if (libraryOpen()) return setLibraryOpen(false)
-        if (browse()) return setBrowse(undefined)
         if (settingsOpen()) return setSettingsOpen(false)
         if (paletteOpen() || deleting()) return
         const id = ws.selected()
@@ -240,17 +235,43 @@ function Shell(props: { api: Api; reconnect: () => void }) {
             ws={ws}
             theme={theme()}
             onTheme={setAppearance}
-            onBrowse={setBrowse}
             onSettings={openSettings}
-            onPalette={() => setPaletteOpen(true)}
             onLibrary={(tab) => setLibraryOpen(true, tab)}
-            onApprovals={() => setApprovalsOpen(true)}
+            libraryOpen={libraryOpen()}
+            onLeaveLibrary={() => setLibraryOpen(false)}
             onNewAgent={() => editAgent({})}
             onDelete={setDeleting}
             updateReady={updateReady()}
           />
         </Show>
         <main class="stage" data-ui="main">
+          <Show
+            when={!libraryOpen()}
+            fallback={
+              <Library
+                api={props.api}
+                directory={ws.current()?.location.directory ?? ws.places()?.chat}
+                home={ws.places()?.home}
+                models={ws.catalog().models}
+                tab={libraryTab()}
+                onTab={(tab) => {
+                  setLibraryTab(tab)
+                  setAutomationAgent(undefined)
+                }}
+                agent={automationAgent()}
+                ws={ws}
+                sidebarOpen={sidebarOpen()}
+                onToggleSidebar={() => setSidebarOpen(true)}
+                onOpen={(sessionID) => {
+                  setLibraryOpen(false)
+                  ws.select(sessionID)
+                }}
+                onOpenMade={openFromBrowse}
+                onChanged={() => ws.refreshCatalog()}
+                onClose={() => setLibraryOpen(false)}
+              />
+            }
+          >
           <Show
             when={ws.tab() === "agents"}
             fallback={
@@ -270,7 +291,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
                         ws={ws}
                         onImages={() => void openStudio()}
                         onConnections={() => setLibraryOpen(true, "connections")}
-                        onApprovals={() => setApprovalsOpen(true)}
+                        onApprovals={() => setLibraryOpen(true, "approvals")}
                         onMemory={() => setLibraryOpen(true, "memory")}
                       />
                     </>
@@ -352,8 +373,9 @@ function Shell(props: { api: Api; reconnect: () => void }) {
               />
             </Show>
           </Show>
+          </Show>
         </main>
-        <Show when={panelOpen() && ws.current()}>
+        <Show when={panelOpen() && !libraryOpen() && ws.current()}>
           {(session) => (
             <Panel
               ws={ws}
@@ -460,38 +482,6 @@ function Shell(props: { api: Api; reconnect: () => void }) {
             }}
           />
         )}
-      </Show>
-      <Show when={browse()}>
-        {(tab) => (
-          <Browse ws={ws} api={props.api} start={tab()} onClose={() => setBrowse(undefined)} onOpen={openFromBrowse} />
-        )}
-      </Show>
-      <Show when={approvalsOpen()}>
-        <Approvals
-          ws={ws}
-          onOpen={(sessionID) => {
-            setApprovalsOpen(false)
-            ws.select(sessionID)
-          }}
-          onClose={() => setApprovalsOpen(false)}
-        />
-      </Show>
-      <Show when={libraryOpen()}>
-        <Library
-          api={props.api}
-          directory={ws.current()?.location.directory ?? ws.places()?.chat}
-          home={ws.places()?.home}
-          models={ws.catalog().models}
-          start={libraryTab()}
-          agent={automationAgent()}
-          ws={ws}
-          onOpen={(sessionID) => {
-            setLibraryOpen(false)
-            ws.select(sessionID)
-          }}
-          onChanged={() => ws.refreshCatalog()}
-          onClose={() => setLibraryOpen(false)}
-        />
       </Show>
       <Show when={shortcutsOpen()}>
         <div class="overlay" onMouseDown={() => setShortcutsOpen(false)}>

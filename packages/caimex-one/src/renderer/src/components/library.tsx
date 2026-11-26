@@ -1,73 +1,142 @@
 import { createMemo, createResource, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js"
-import type { Api, Model, Skill } from "../api"
+import type { Api, Model, Session, Skill } from "../api"
+import { Approvals } from "./approvals"
+import { Artifacts, Projects } from "./browse"
 import { Connections } from "./connections"
 import { Scheduled } from "./scheduled"
 import type { Workspace } from "../workspace"
 import { matches, tidyPath } from "../format"
-import { Icon } from "../icons"
+import { Icon, type IconName } from "../icons"
 
-export type LibraryTab = "connections" | "skills" | "memory" | "scheduled"
+export type LibraryTab =
+  | "approvals"
+  | "artifacts"
+  | "projects"
+  | "scheduled"
+  | "connections"
+  | "skills"
+  | "memory"
 
-// What the assistant knows how to do, what it remembers, and what it can reach. All
-// three grow on their own (it saves skills and memories as it works), so this is where
-// the person sees that and corrects it.
-const TABS: [LibraryTab, string][] = [
-  ["connections", "Connections"],
-  ["skills", "Skills"],
-  ["memory", "Memory"],
-  ["scheduled", "Automations"],
+// Everything that isn't a conversation, in one page beside the threads: what needs the
+// person, what the threads made and where, what runs on its own, and what the assistant
+// can reach, knows how to do and remembers. It takes the stage the way Agents does,
+// rather than floating over a thread.
+const SECTIONS: { title: string; tabs: { id: LibraryTab; label: string; icon: IconName; about: string }[] }[] = [
+  {
+    title: "Work",
+    tabs: [
+      { id: "approvals", label: "Needs you", icon: "shield", about: "Questions and permission requests from your threads." },
+      { id: "artifacts", label: "Artifacts", icon: "copy", about: "Reports, images, designs and files your threads made." },
+      { id: "projects", label: "Projects", icon: "folder", about: "Every folder a thread has worked in." },
+      {
+        id: "scheduled",
+        label: "Automations",
+        icon: "clock",
+        about: "Prompts, shell commands and Code Mode scripts that run on a schedule or an MCP event.",
+      },
+    ],
+  },
+  {
+    title: "Assistant",
+    tabs: [
+      { id: "connections", label: "Connections", icon: "plug", about: "Model accounts and the tools the assistant can use." },
+      { id: "skills", label: "Skills", icon: "brain", about: "What the assistant knows how to do, including what it learned." },
+      { id: "memory", label: "Memory", icon: "pen", about: "What the assistant remembers between conversations." },
+    ],
+  },
 ]
+const ALL = SECTIONS.flatMap((section) => section.tabs)
 
 export function Library(props: {
   api: Api
   directory: string | undefined
   home?: string
   models: Model[]
-  start?: LibraryTab
+  tab: LibraryTab
+  onTab: (tab: LibraryTab) => void
   // Opened from an agent's profile: Automations starts a routine for this agent.
   agent?: { id: string; at: number }
   ws: Workspace
+  sidebarOpen: boolean
+  onToggleSidebar: () => void
   onOpen: (sessionID: string) => void
+  // From Artifacts and Projects: a thread, and the piece to open in its Made panel.
+  onOpenMade: (session: Session, path?: string) => void
   onChanged: () => void
   onClose: () => void
 }) {
-  const [tab, setTab] = createSignal<LibraryTab>(props.start ?? "connections")
+  const current = () => ALL.find((tab) => tab.id === props.tab) ?? ALL[0]
+  const waiting = () => props.ws.waiting().size
   return (
-    <div class="overlay" onMouseDown={props.onClose}>
-      <div
-        class="dialog library"
-        onMouseDown={(event) => event.stopPropagation()}
-        onKeyDown={(event) => event.key === "Escape" && props.onClose()}
-      >
-        <header>
-          <div class="filters" role="tablist">
-            <For each={TABS}>
-              {([id, label]) => (
-                <button role="tab" aria-selected={tab() === id} onClick={() => setTab(id)}>
-                  {label}
-                </button>
-              )}
-            </For>
-          </div>
-          <button class="ghost" title="Close" onClick={props.onClose}>
-            <Icon name="close" size={14} />
+    <div class="library-page" data-ui="library">
+      <header class="thread-head drag">
+        <Show when={!props.sidebarOpen}>
+          <button class="ghost nodrag" title="Show threads" onClick={props.onToggleSidebar}>
+            <Icon name="sidebar" />
           </button>
-        </header>
-        <div class="library-body">
-          <Switch>
-            <Match when={tab() === "skills"}>
-              <Skills api={props.api} directory={props.directory} home={props.home} />
-            </Match>
-            <Match when={tab() === "memory"}>
-              <Memory directory={props.directory} home={props.home} />
-            </Match>
-            <Match when={tab() === "scheduled"}>
-              <Scheduled ws={props.ws} onOpen={props.onOpen} agent={props.agent} />
-            </Match>
-            <Match when={tab() === "connections"}>
-              <Connections api={props.api} directory={props.directory} onChanged={props.onChanged} />
-            </Match>
-          </Switch>
+        </Show>
+        <span class="thread-title library-crumb">Library</span>
+        <span class="spacer" />
+        <button class="ghost nodrag" title="Close (Esc)" onClick={props.onClose}>
+          <Icon name="close" size={14} />
+        </button>
+      </header>
+      <div class="library-layout">
+        <nav class="library-nav" aria-label="Library">
+          <For each={SECTIONS}>
+            {(section) => (
+              <div class="library-nav-group">
+                <span class="library-nav-title">{section.title}</span>
+                <For each={section.tabs}>
+                  {(tab) => (
+                    <button
+                      class="library-nav-row"
+                      classList={{ current: props.tab === tab.id }}
+                      aria-current={props.tab === tab.id ? "page" : undefined}
+                      onClick={() => props.onTab(tab.id)}
+                    >
+                      <Icon name={tab.icon} size={15} />
+                      <span>{tab.label}</span>
+                      <Show when={tab.id === "approvals" && waiting() > 0}>
+                        <span class="sidebar-badge">{waiting()}</span>
+                      </Show>
+                    </button>
+                  )}
+                </For>
+              </div>
+            )}
+          </For>
+        </nav>
+        <div class="library-content">
+          <div class="library-content-inner">
+            <div class="library-heading">
+              <h1>{current().label}</h1>
+              <p>{current().about}</p>
+            </div>
+            <Switch>
+              <Match when={props.tab === "approvals"}>
+                <Approvals ws={props.ws} onOpen={props.onOpen} />
+              </Match>
+              <Match when={props.tab === "artifacts"}>
+                <Artifacts ws={props.ws} api={props.api} onOpen={props.onOpenMade} />
+              </Match>
+              <Match when={props.tab === "projects"}>
+                <Projects ws={props.ws} onOpen={props.onOpenMade} />
+              </Match>
+              <Match when={props.tab === "skills"}>
+                <Skills api={props.api} directory={props.directory} home={props.home} />
+              </Match>
+              <Match when={props.tab === "memory"}>
+                <Memory directory={props.directory} home={props.home} />
+              </Match>
+              <Match when={props.tab === "scheduled"}>
+                <Scheduled ws={props.ws} onOpen={props.onOpen} agent={props.agent} />
+              </Match>
+              <Match when={props.tab === "connections"}>
+                <Connections api={props.api} directory={props.directory} onChanged={props.onChanged} />
+              </Match>
+            </Switch>
+          </div>
         </div>
       </div>
     </div>

@@ -6,62 +6,9 @@ import type { Workspace } from "../workspace"
 import { kindOf, previewURL, walk } from "./made"
 import { local } from "../keys"
 
-export type BrowseTab = "artifacts" | "projects"
-
-const TABS: [BrowseTab, string][] = [
-  ["artifacts", "Artifacts"],
-  ["projects", "Projects"],
-]
-
-// Two quiet views of the same thing: what the threads have made, and the folders they
-// work in. Both are reachable from the chat sidebar, where a chat's own Made panel is
-// only ever about one folder.
-export function Browse(props: {
-  ws: Workspace
-  api: Api
-  start: BrowseTab
-  onClose: () => void
-  // A thread, and the piece to open in its Made panel when there is one.
-  onOpen: (session: Session, path?: string) => void
-}) {
-  const [tab, setTab] = createSignal<BrowseTab>(props.start)
-  return (
-    <div class="overlay" onMouseDown={props.onClose}>
-      <div
-        class="dialog library"
-        onMouseDown={(event) => event.stopPropagation()}
-        onKeyDown={(event) => event.key === "Escape" && props.onClose()}
-      >
-        <header>
-          <div class="filters" role="tablist">
-            <For each={TABS}>
-              {([id, label]) => (
-                <button role="tab" aria-selected={tab() === id} onClick={() => setTab(id)}>
-                  {label}
-                </button>
-              )}
-            </For>
-          </div>
-          <button class="ghost" title="Close" onClick={props.onClose}>
-            <Icon name="close" size={14} />
-          </button>
-        </header>
-        <div class="library-body">
-          <Switch>
-            <Match when={tab() === "artifacts"}>
-              <Artifacts ws={props.ws} api={props.api} onOpen={props.onOpen} />
-            </Match>
-            <Match when={tab() === "projects"}>
-              <Projects ws={props.ws} onOpen={props.onOpen} />
-            </Match>
-          </Switch>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function Artifacts(props: { ws: Workspace; api: Api; onOpen: (session: Session, path?: string) => void }) {
+// Two quiet views of the same thing, shown in the Library: what the threads have made,
+// and the folders they work in. A chat's own Made panel is only ever about one folder.
+export function Artifacts(props: { ws: Workspace; api: Api; onOpen: (session: Session, path?: string) => void }) {
   // One scan per folder, newest threads first: a gallery shouldn't wait on every thread
   // ever opened, and several threads can share a folder anyway.
   const folders = createMemo(() => {
@@ -159,7 +106,7 @@ function Artifacts(props: { ws: Workspace; api: Api; onOpen: (session: Session, 
   )
 }
 
-function Projects(props: { ws: Workspace; onOpen: (session: Session, path?: string) => void }) {
+export function Projects(props: { ws: Workspace; onOpen: (session: Session, path?: string) => void }) {
   const folders = createMemo(() => {
     const map = new Map<string, { directory: string; newest: Session; count: number; updated: number }>()
     for (const session of props.ws.sessions.list) {

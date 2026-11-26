@@ -6375,3 +6375,156 @@ button.turn-stats[aria-expanded="true"] {
 .profile-thread.paused {
   opacity: 0.6;
 }
+
+/* ---- library page ------------------------------------------------------------
+   Everything that isn't a conversation takes the stage, like Agents: a short list of
+   sections on the left, the section on the right. */
+.library-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.library-crumb {
+  font-weight: 600;
+  font-size: 13.5px;
+}
+.library-layout {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.library-nav {
+  flex: none;
+  width: 208px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 6px 10px 16px 14px;
+  overflow-y: auto;
+}
+.library-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.library-nav-title {
+  margin: 0 8px 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--faint);
+}
+.library-nav-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 13.5px;
+  text-align: left;
+}
+.library-nav-row svg {
+  flex: none;
+  color: var(--faint);
+}
+.library-nav-row:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.library-nav-row.current {
+  background: var(--hover);
+  color: var(--text);
+  font-weight: 500;
+}
+.library-nav-row.current svg {
+  color: var(--text);
+}
+.library-nav-row .sidebar-badge {
+  margin-left: auto;
+}
+.library-content {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+}
+.library-content-inner {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 18px 32px 48px;
+}
+.library-heading {
+  margin-bottom: 8px;
+}
+.library-heading h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+.library-heading p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+/* Sections drawn for the old dialog keep their spacing without its padding. */
+.library-content .projects,
+.library-content .scheduled {
+  margin-top: 4px;
+}
+.approvals {
+  position: relative;
+}
+.approvals .approvals-head-actions {
+  justify-content: flex-end;
+  margin-top: -38px;
+  margin-bottom: 12px;
+}
+.approvals-body .empty {
+  padding: 18px 0;
+}
+
+/* The one line that says something is waiting, under the tabs, in every tab. */
+.needs-you {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 10px 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 0.5px solid color-mix(in srgb, var(--attention) 45%, var(--line));
+  background: var(--attention-soft);
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+}
+.needs-you:hover {
+  border-color: var(--attention);
+}
+.needs-you > span:nth-child(2) {
+  flex: 1;
+}
+.needs-you svg {
+  color: var(--attention);
+}
+.needs-you-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--attention);
+  flex: none;
+}
+.sidebar-menu.library-link {
+  padding: 6px 10px 4px;
+  border-top: 0.5px solid var(--line);
+}
+/* While the Library has the stage, no thread is "the one on screen". */
+.sidebar:has(.library-link .current) .threads .current {
+  background: transparent;
+}
+.schedule-bar-actions .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

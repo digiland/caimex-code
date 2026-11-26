@@ -24,8 +24,8 @@ import type { Workspace } from "../workspace"
 import { isMac, keys, local } from "../keys"
 
 // Preferences, one section at a time. Each control says what it changes in plain words;
-// anything that belongs to the assistant itself (agents, memory, connections) is in the
-// Library, and this page points there rather than repeating it.
+// anything that belongs to the assistant itself (connections, skills, memory) is in the
+// Library, and only the controls that need one link there.
 
 export type Section =
   | "general"
@@ -38,8 +38,7 @@ export type Section =
   | "account"
   | "about"
 
-// Grouped so nine pages read as four small ones. The Library links below go to the
-// other panels, and say so.
+// Grouped so nine pages read as four small ones.
 const GROUPS: { title: string; sections: [Section, string][] }[] = [
   {
     title: "App",
@@ -169,12 +168,6 @@ export function Settings(props: {
               </div>
             )}
           </For>
-          <div class="settings-nav-foot">
-            <span class="settings-group-title">Library</span>
-            <button onClick={() => props.onLibrary("agents")}>Agents…</button>
-            <button onClick={() => props.onLibrary("connections")}>Connections…</button>
-            <button onClick={() => props.onLibrary("memory")}>Memory…</button>
-          </div>
         </nav>
         <div class="settings-body">
           <header class="settings-head">

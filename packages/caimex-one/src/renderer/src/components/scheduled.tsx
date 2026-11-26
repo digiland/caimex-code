@@ -725,13 +725,7 @@ export function Scheduled(props: {
         <Match when={true}>
           <div class="schedule-bar">
             <div>
-              <h3>Automations</h3>
-              <Show
-                when={pinned()}
-                fallback={
-                  <p class="lib-hint">Prompts, shell commands, and Code Mode scripts running on schedules or MCP events.</p>
-                }
-              >
+              <Show when={pinned()}>
                 {(id) => (
                   <p class="lib-hint schedule-who-hint">
                     <Avatar id={id()} size={18} />
