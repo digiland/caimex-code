@@ -1,6 +1,6 @@
 import { createMemo, createResource, createSignal, For, Match, Show, Switch } from "solid-js"
 import type { GitInfo } from "../api"
-import { folderName, relativeTime, tidyPath } from "../format"
+import { folderName, tidyPath } from "../format"
 import { Icon, type IconName } from "../icons"
 import { pickableRoles } from "../threads"
 import type { Workspace } from "../workspace"
@@ -154,15 +154,6 @@ export function Home(props: {
       .then((res) => (res.on ? (res.stores.project?.length ?? 0) : 0))
       .catch(() => 0),
   )
-
-  const recentInProject = createMemo(() => {
-    const dir = activeProject()
-    if (!dir) return []
-    return ws.sessions.list
-      .filter((session) => ws.kind(session) === "code" && !ws.isSide(session.id) && session.location.directory === dir)
-      .sort((a, b) => b.time.updated - a.time.updated)
-      .slice(0, 3)
-  })
 
   const starters = createMemo(() => (code() ? codeStarters(git.latest?.changed ?? 0) : CHAT_STARTERS))
   const waitingCount = () => ws.waiting().size
@@ -328,37 +319,11 @@ export function Home(props: {
           </For>
         </div>
 
-        <Show when={code() && recentInProject().length > 0}>
-          <section class="home-recent">
-            <div class="home-recent-head">
-              <span>Recent in {folderName(ws.project()!)}</span>
-            </div>
-            <div class="home-recent-list">
-              <For each={recentInProject()}>
-                {(session) => {
-                  const waiting = () => ws.waiting().has(session.id)
-                  const busy = () => ws.busy(session.id)
-                  return (
-                    <button class="home-recent-row" onClick={() => ws.select(session.id)}>
-                      <span class="home-recent-dot" classList={{ waiting: waiting(), busy: busy() }} />
-                      <span class="truncate">{ws.threadTitle(session.id)}</span>
-                      <span class="home-recent-time">{relativeTime(session.time.updated)}</span>
-                    </button>
-                  )
-                }}
-              </For>
-            </div>
-          </section>
-        </Show>
-
         <div class="home-hint-bar">
           <Switch>
             <Match when={code()}>
               <button class="hint-chip" onClick={() => insertHint("@")}>
                 <kbd>@</kbd> mention file
-              </button>
-              <button class="hint-chip" onClick={() => insertHint("/review")}>
-                <kbd>/review</kbd> diff review
               </button>
               <button class="hint-chip" onClick={() => insertHint("/goal ")}>
                 <kbd>/goal</kbd> run until done

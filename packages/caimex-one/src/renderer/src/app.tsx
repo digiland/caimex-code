@@ -404,7 +404,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
           )}
         </Show>
       </div>
-      <StatusBar ws={ws} />
+      <StatusBar ws={ws} noThread={libraryOpen()} />
 
       <Show when={gate()}>
         <SignInScreen
@@ -569,11 +569,12 @@ function Shell(props: { api: Api; reconnect: () => void }) {
 
 // The one place for numbers: how full the model's window is, what the thread has cost,
 // and whether the service is there. Nothing in it needs acting on, so it stays small.
-function StatusBar(props: { ws: Workspace }) {
+function StatusBar(props: { ws: Workspace; noThread?: boolean }) {
   const ws = props.ws
   // Only the thread on screen: the Agents start page and an agent's profile show none.
   const session = () => {
     const current = ws.current()
+    if (props.noThread) return undefined
     if (ws.tab() === "agents" && (current?.agent ?? "build") !== ws.agentFocus()) return undefined
     return current
   }

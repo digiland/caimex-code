@@ -62,15 +62,15 @@ const TYPES: Record<string, string> = {
 // at once and one that stays grey. Kept per file and size until the file changes.
 const THUMBABLE = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tiff", ".heic"])
 const thumbs = new Map<string, Buffer>()
-async function thumbnail(path: string, width: number) {
+function thumbnail(path: string, width: number) {
   const key = `${path}:${width}:${statSync(path).mtimeMs}`
   const kept = thumbs.get(key)
   if (kept) return kept
   try {
-    const image = await nativeImage.createThumbnailFromPath(path, { width, height: width }).catch(() => {
-      const full = nativeImage.createFromPath(path)
-      return full.isEmpty() ? full : full.resize({ width: Math.min(width, full.getSize().width) })
-    })
+    // Quick Look thumbnails come back as a generic file icon for some PNGs, so decode
+    // and shrink the picture itself; the result is cached, so each file costs this once.
+    const full = nativeImage.createFromPath(path)
+    const image = full.isEmpty() ? full : full.resize({ width: Math.min(width, full.getSize().width), quality: "good" })
     if (image.isEmpty()) return undefined
     const jpeg = image.toJPEG(82)
     if (thumbs.size > 400) thumbs.delete(thumbs.keys().next().value!)
@@ -99,7 +99,7 @@ export function servePreview() {
       return new Response("Not found", { status: 404 })
     const thumb = Number(url.searchParams.get("thumb"))
     if (thumb > 0 && THUMBABLE.has(extname(path).toLowerCase())) {
-      const small = await thumbnail(path, Math.min(thumb, 1024))
+      const small = thumbnail(path, Math.min(thumb, 1024))
       if (small) return new Response(new Uint8Array(small), { headers: { "content-type": "image/jpeg", "cache-control": "max-age=3600" } })
     }
     const response = await net.fetch(pathToFileURL(path).toString())
