@@ -7,7 +7,7 @@ export type Access = "ask" | "standard" | "full"
 
 export const ACCESS: { id: Access; label: string; detail: string }[] = [
   { id: "ask", label: "Ask first", detail: "Reads freely; asks before editing, running commands or going online" },
-  { id: "standard", label: "Standard", detail: "Whatever this role normally does without asking" },
+  { id: "standard", label: "Normal access", detail: "Whatever this role normally does without asking" },
   { id: "full", label: "Full access", detail: "Never asks. Edits, commands and secrets files included" },
 ]
 

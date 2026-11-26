@@ -5226,7 +5226,6 @@ button.turn-stats[aria-expanded="true"] {
 /* Narrow box: who and which project keep their icons, the model keeps its name. */
 @container composer (max-width: 520px) {
   .composer-bar [data-picker="role"] .truncate,
-  .composer-bar [data-picker="access"] .truncate,
   .composer-bar [data-picker="project"] .truncate {
     display: none;
   }
@@ -6591,4 +6590,11 @@ button.turn-stats[aria-expanded="true"] {
 }
 .sidebar-foot .account-chip {
   width: 100%;
+}
+
+/* Only a very narrow box drops the access words; a bare shield doesn't say which level. */
+@container composer (max-width: 420px) {
+  .composer-bar [data-picker="access"] .truncate {
+    display: none;
+  }
 }

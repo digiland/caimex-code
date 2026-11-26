@@ -71,19 +71,35 @@ export function RolePicker(props: { ws: Workspace; value: string | undefined; on
   )
 }
 
+// Gateway names carry their route ("Caimex2/deepseek-ai/DeepSeek-V4"); the last part is
+// the model. Bare ids ("glm-5.3", "hy4-fp8") read better as words: "GLM 5.3", "Hy4 FP8".
+const SHOUTED = new Set(["gpt", "glm", "fp8", "fp16", "ai", "llm", "vl", "xl", "oss", "moe", "r1", "v3", "v4"])
+export function modelName(name: string) {
+  const last = name.split("/").at(-1)!
+  if (/[A-Z\s]/.test(last)) return last
+  return last
+    .split(/[-_]/)
+    .filter(Boolean)
+    .map((word) => (SHOUTED.has(word) ? word.toUpperCase() : word[0].toUpperCase() + word.slice(1)))
+    .join(" ")
+}
+
 export function ModelPicker(props: { ws: Workspace; value: ModelRef | undefined; onPick: (model: ModelRef) => void }) {
   const items = createMemo<MenuItem[]>(() =>
     props.ws.catalog().models.map((model) => ({
       id: `${model.providerID}/${model.id}`,
-      label: model.name.split("/").at(-1)!,
+      label: modelName(model.name),
       detail: model.name.includes("/") ? model.name : undefined,
       group: PROVIDERS[model.providerID] ?? model.providerID,
       aside: contextLabel(model),
       checked: model.id === props.value?.id && model.providerID === props.value?.providerID,
     })),
   )
-  // Gateway names carry their route ("Caimex2/deepseek-ai/DeepSeek-V4"); the last part is the model.
-  const label = () => (props.ws.modelOf(props.value)?.name ?? props.value?.id ?? "Default model").split("/").at(-1)!
+  // With nothing picked the service's default runs; name it rather than say "Default".
+  const label = () => {
+    const model = props.ws.modelOf(props.value ?? props.ws.catalog().fallback)
+    return model ? modelName(model.name) : props.value ? modelName(props.value.id) : "Default model"
+  }
   return (
     <Menu
       items={items()}

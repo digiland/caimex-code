@@ -1,5 +1,6 @@
 import { createMemo, createResource, createSignal, For, Match, onCleanup, Show, Switch, type JSX } from "solid-js"
 import { Failed, Placeholder } from "./list-state"
+import { modelName } from "./pickers"
 import { ACCESS, accessLabel, accessOf, rulesFor, type Access } from "../access"
 import { automationThread, type Agent, type OwnAgent, type Session } from "../api"
 import { faceOf, isOwnAgent, portraitURL, reachOf, reachRules, withoutReach, type Reach } from "../avatars"
@@ -325,7 +326,7 @@ function AgentIntro(props: {
     const pinned = own()?.model
     if (pinned) return pinned.split("/").at(-1)!
     const def = ws.newModel()
-    return (ws.modelOf(def)?.name ?? def?.id ?? "Default model").split("/").at(-1)!
+    return modelName(ws.modelOf(def)?.name ?? def?.id ?? "Default model")
   }
   const recent = createMemo(() =>
     ws.sessions.list
