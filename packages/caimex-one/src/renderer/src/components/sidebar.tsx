@@ -14,8 +14,6 @@ import { keys, local } from "../keys"
 
 const DAY = 86_400_000
 
-const THEME_NAME: Record<Theme, string> = { system: local("Match macOS"), light: "Light", dark: "Dark" }
-const THEME_ICON: Record<Theme, IconName> = { system: "monitor", light: "sun", dark: "moon" }
 // Three tabs, one list each (Chat, Code, Agents). Threads that want something from you
 // come first, then the ones still working. After that Chat falls into place by when it
 // was last touched and Code by project, which is how people think about code.
@@ -69,8 +67,11 @@ export function Sidebar(props: {
       return {}
     }
   })())
+  // Until the person opens or closes one, only the folder in use and the two most
+  // recently busy ones start open; forty open folders read as one long list.
+  const openByDefault = (key: string) => key === ws.project() || recentProjects().slice(0, 3).includes(key)
   const toggleGroup = (key: string) => {
-    const next = { ...collapsed(), [key]: !collapsed()[key] }
+    const next = { ...collapsed(), [key]: !isCollapsed(key, true) }
     setCollapsed(next)
     try {
       localStorage.setItem("caimex-one:collapsed-projects", JSON.stringify(next))
@@ -78,7 +79,29 @@ export function Sidebar(props: {
       // keep in memory for this run
     }
   }
-  const isCollapsed = (key: string, project?: boolean) => !!project && !query() && !!collapsed()[key]
+  const isCollapsed = (key: string, project?: boolean) =>
+    !!project && !query() && (collapsed()[key] ?? !openByDefault(key))
+  // Folders past the first few, and scratch folders under /tmp, wait behind "More folders".
+  const [allFolders, setAllFolders] = createSignal(false)
+  const scratch = (directory: string) => /^\/(private\/)?(tmp|var\/folders)\//.test(directory)
+  const recentProjects = createMemo(() => {
+    const seen: string[] = []
+    for (const session of [...visible()].sort((a, b) => b.time.updated - a.time.updated))
+      if (!seen.includes(session.location.directory)) seen.push(session.location.directory)
+    return seen
+  })
+  const FOLDERS_SHOWN = 8
+  const keptFolders = createMemo(() => {
+    const kept = new Set<string>()
+    const current = ws.project()
+    if (current) kept.add(current)
+    for (const directory of recentProjects()) {
+      if (query() || allFolders()) kept.add(directory)
+      else if (!scratch(directory) && kept.size - (current ? 1 : 0) < FOLDERS_SHOWN) kept.add(directory)
+    }
+    return kept
+  })
+  const hiddenFolders = () => recentProjects().filter((directory) => !keptFolders().has(directory)).length
   // Something in the other tab wants you: say so on its tab.
   const elsewhere = (kind: string) =>
     ws.sessions.list.filter((session) => ws.kind(session) === kind && ws.waiting().has(session.id)).length
@@ -107,7 +130,8 @@ export function Sidebar(props: {
         list.push(session)
         byProject.set(session.location.directory, list)
       }
-      for (const [directory, list] of byProject)
+      for (const [directory, list] of byProject) {
+        if (!keptFolders().has(directory)) continue
         groups.push({
           key: directory,
           label: folderName(directory),
@@ -115,6 +139,7 @@ export function Sidebar(props: {
           list,
           project: true,
         })
+      }
     } else {
       const buckets: [string, Session[]][] = [
         ["Today", []],
@@ -288,6 +313,15 @@ export function Sidebar(props: {
                 )
               }}
             </For>
+            <Show when={ws.tab() === "code" && (hiddenFolders() > 0 || allFolders()) && !query()}>
+              <button class="archived-toggle" onClick={() => setAllFolders(!allFolders())}>
+                <Icon name={allFolders() ? "chevron" : "right"} size={11} />
+                {allFolders() ? "Fewer folders" : "More folders"}
+                <Show when={!allFolders()}>
+                  <span class="count">{hiddenFolders()}</span>
+                </Show>
+              </button>
+            </Show>
             <Show when={sleeping().length}>
               <button class="archived-toggle" onClick={() => setShowSnoozed(!showSnoozed())}>
                 <Icon name={showSnoozed() ? "chevron" : "right"} size={11} />
@@ -379,10 +413,35 @@ export function Sidebar(props: {
         )}
       </Show>
       <div class="sidebar-foot">
-        <button
+        {/* One menu for who you are and how it looks; the gear beside it is everything else. */}
+        <Menu
           class="account-chip"
-          title={ws.signedIn() ? keys("Account settings (⌘,)") : "Sign in to Caimex"}
-          onClick={() => (ws.signedIn() === false ? void ws.signIn() : props.onSettings("account"))}
+          side="up"
+          align="left"
+          title="Account and appearance"
+          items={[
+            ...(ws.signedIn() === false
+              ? [{ id: "sign-in", label: "Sign in to Caimex", group: "Account" }]
+              : [
+                  {
+                    id: "account",
+                    label: "Account settings",
+                    detail: ws.account()?.label,
+                    aside: keys("⌘,"),
+                    group: "Account",
+                  },
+                  { id: "sign-out", label: "Sign out", group: "Account", danger: true },
+                ]),
+            { id: "light", label: "Light", checked: props.theme === "light", group: "Appearance" },
+            { id: "dark", label: "Dark", checked: props.theme === "dark", group: "Appearance" },
+            { id: "system", label: local("Match macOS"), checked: props.theme === "system", group: "Appearance" },
+          ]}
+          onPick={(id) => {
+            if (id === "sign-in") return void ws.signIn()
+            if (id === "account") return props.onSettings("account")
+            if (id === "sign-out") return ws.signOut()
+            props.onTheme(id as Theme)
+          }}
         >
           <span class="account-mark" classList={{ off: ws.signedIn() === false }}>
             <CaimexMark size={28} />
@@ -393,20 +452,6 @@ export function Sidebar(props: {
               {ws.signedIn() ? "Signed in" : ws.signedIn() === false ? "Sign in" : "Checking…"}
             </span>
           </span>
-        </button>
-        <Menu
-          class="foot-button icon"
-          side="up"
-          align="left"
-          title={`Appearance: ${THEME_NAME[props.theme]}`}
-          items={[
-            { id: "light", label: "Light", checked: props.theme === "light" },
-            { id: "dark", label: "Dark", checked: props.theme === "dark" },
-            { id: "system", label: local("Match macOS"), checked: props.theme === "system" },
-          ]}
-          onPick={(id) => props.onTheme(id as Theme)}
-        >
-          <Icon name={THEME_ICON[props.theme]} size={15} />
         </Menu>
         <button class="foot-button icon" onClick={() => props.onSettings()} title={keys("Settings (⌘,)")}>
           <Icon name="gear" size={15} />

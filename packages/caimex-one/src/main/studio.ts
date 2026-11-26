@@ -57,6 +57,30 @@ const TYPES: Record<string, string> = {
   ".ttf": "font/ttf",
 }
 
+// Galleries ask for preview://file/<path>?thumb=<width>: a small JPEG instead of the
+// whole picture, which for a 4K render is the difference between a grid that fills in
+// at once and one that stays grey. Kept per file and size until the file changes.
+const THUMBABLE = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tiff", ".heic"])
+const thumbs = new Map<string, Buffer>()
+async function thumbnail(path: string, width: number) {
+  const key = `${path}:${width}:${statSync(path).mtimeMs}`
+  const kept = thumbs.get(key)
+  if (kept) return kept
+  try {
+    const image = await nativeImage.createThumbnailFromPath(path, { width, height: width }).catch(() => {
+      const full = nativeImage.createFromPath(path)
+      return full.isEmpty() ? full : full.resize({ width: Math.min(width, full.getSize().width) })
+    })
+    if (image.isEmpty()) return undefined
+    const jpeg = image.toJPEG(82)
+    if (thumbs.size > 400) thumbs.delete(thumbs.keys().next().value!)
+    thumbs.set(key, jpeg)
+    return jpeg
+  } catch {
+    return undefined
+  }
+}
+
 // preview://file/<absolute path>. A design's relative links (its images, its CSS) resolve
 // against its own folder, so a multi-file design works as written.
 export function servePreview() {
@@ -73,6 +97,11 @@ export function servePreview() {
       statSync(path).isDirectory()
     )
       return new Response("Not found", { status: 404 })
+    const thumb = Number(url.searchParams.get("thumb"))
+    if (thumb > 0 && THUMBABLE.has(extname(path).toLowerCase())) {
+      const small = await thumbnail(path, Math.min(thumb, 1024))
+      if (small) return new Response(new Uint8Array(small), { headers: { "content-type": "image/jpeg", "cache-control": "max-age=3600" } })
+    }
     const response = await net.fetch(pathToFileURL(path).toString())
     const headers = new Headers(response.headers)
     headers.set("content-type", TYPES[extname(path).toLowerCase()] ?? "application/octet-stream")

@@ -5,6 +5,7 @@ import { Icon } from "../icons"
 import type { Workspace } from "../workspace"
 import { kindOf, previewURL, walk } from "./made"
 import { local } from "../keys"
+import { Failed, Placeholder } from "./list-state"
 
 // Two quiet views of the same thing, shown in the Library: what the threads have made,
 // and the folders they work in. A chat's own Made panel is only ever about one folder.
@@ -22,7 +23,7 @@ export function Artifacts(props: { ws: Workspace; api: Api; onOpen: (session: Se
     }
     return [...seen.entries()]
   })
-  const [found] = createResource(
+  const [found, { refetch: refetchFound }] = createResource(
     () =>
       folders()
         .map(([directory]) => directory)
@@ -64,7 +65,11 @@ export function Artifacts(props: { ws: Workspace; api: Api; onOpen: (session: Se
       .filter((group) => group.items.length),
   )
   return (
-    <Show when={!found.loading} fallback={<p class="empty">Looking…</p>}>
+    <Show
+      when={!found.error}
+      fallback={<Failed what="Couldn't look through your threads' folders." onRetry={() => void refetchFound()} />}
+    >
+    <Show when={!found.loading || found.latest} fallback={<Placeholder tiles label="Looking for artifacts" />}>
       <Show
         when={groups().length}
         fallback={
@@ -89,7 +94,7 @@ export function Artifacts(props: { ws: Workspace; api: Api; onOpen: (session: Se
                     >
                       <span class="artifact-preview">
                         <Show when={item.kind === "image"} fallback={<Icon name={group.icon} size={18} />}>
-                          <img src={previewURL(item.full)} alt="" loading="lazy" />
+                          <img src={`${previewURL(item.full)}?thumb=320`} alt="" loading="lazy" decoding="async" />
                         </Show>
                       </span>
                       <span class="artifact-name truncate">{item.name}</span>
@@ -102,6 +107,7 @@ export function Artifacts(props: { ws: Workspace; api: Api; onOpen: (session: Se
           )}
         </For>
       </Show>
+    </Show>
     </Show>
   )
 }

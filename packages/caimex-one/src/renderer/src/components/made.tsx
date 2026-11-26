@@ -148,7 +148,7 @@ export function Made(props: {
                     <Switch>
                       <Match when={group.kind === "image"}>
                         <button class="made-thumb" title={path} onClick={() => setViewing(path)}>
-                          <img src={previewURL(`${props.directory}/${path}`)} alt={path} loading="lazy" />
+                          <img src={`${previewURL(`${props.directory}/${path}`)}?thumb=320`} alt={path} loading="lazy" decoding="async" />
                         </button>
                       </Match>
                       <Match when={group.kind === "design"}>

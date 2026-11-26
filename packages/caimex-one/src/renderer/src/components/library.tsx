@@ -2,6 +2,7 @@ import { createMemo, createResource, createSignal, For, Match, onCleanup, onMoun
 import type { Api, Model, Session, Skill } from "../api"
 import { Approvals } from "./approvals"
 import { Artifacts, Projects } from "./browse"
+import { Failed, Placeholder } from "./list-state"
 import { Connections } from "./connections"
 import { Scheduled } from "./scheduled"
 import type { Workspace } from "../workspace"
@@ -193,7 +194,13 @@ function Skills(props: { api: Api; directory: string | undefined; home?: string 
         <input placeholder="Find a skill" value={query()} onInput={(event) => setQuery(event.currentTarget.value)} />
       </label>
       <Show when={skills.loading && !list().length}>
-        <p class="empty">Loading…</p>
+        <Placeholder label="Loading skills" />
+      </Show>
+      <Show when={skills.error}>
+        <Failed what="Couldn't load skills from the Caimex service." onRetry={() => void refetch()} />
+      </Show>
+      <Show when={query() && !skills.loading && !shown().length}>
+        <p class="empty">No skills match "{query()}".</p>
       </Show>
       <For each={ORIGINS}>
         {([origin, label, hint]) => {
@@ -256,7 +263,16 @@ function Memory(props: { directory: string | undefined; home?: string }) {
     void refetch()
   }
   return (
-    <Show when={value()} fallback={<p class="empty">Loading…</p>}>
+    <Show
+      when={value()}
+      fallback={
+        memory.error ? (
+          <Failed what="Couldn't read the memory files." onRetry={() => void refetch()} />
+        ) : (
+          <Placeholder label="Loading memory" />
+        )
+      }
+    >
       {(current) => (
         <>
           <div class="setting lib-switch">

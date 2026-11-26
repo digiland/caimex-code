@@ -38,19 +38,14 @@ export type Section =
   | "account"
   | "about"
 
-// Grouped so nine pages read as four small ones.
+// Grouped so eight pages read as three small ones. Talking and being talked to are one
+// page: dictation and the reply voice are set side by side.
 const GROUPS: { title: string; sections: [Section, string][] }[] = [
   {
     title: "App",
     sections: [
       ["general", "General"],
       ["appearance", "Appearance"],
-    ],
-  },
-  {
-    title: "Voice",
-    sections: [
-      ["dictation", "Dictation"],
       ["voice", "Voice"],
     ],
   },
@@ -91,7 +86,7 @@ const PAGES: Record<Section, { title: string; note: string }> = {
   },
   voice: {
     title: "Voice",
-    note: "How it sounds when it talks back, and which live-call models are ready.",
+    note: "Typing by talking, the words it should know, and how it sounds when it talks back.",
   },
   tools: {
     title: "Tools",
@@ -144,7 +139,8 @@ export function Settings(props: {
   onClose: () => void
   onLibrary: (tab: "agents" | "connections" | "memory") => void
 }) {
-  const [section, setSection] = createSignal<Section>(props.start ?? "general")
+  // Dictation is part of the Voice page now; older links to it land there.
+  const [section, setSection] = createSignal<Section>(props.start === "dictation" ? "voice" : (props.start ?? "general"))
   return (
     <div class="overlay" onMouseDown={props.onClose}>
       <div
@@ -186,10 +182,10 @@ export function Settings(props: {
             <Match when={section() === "appearance"}>
               <Appearance />
             </Match>
-            <Match when={section() === "dictation"}>
+            <Match when={section() === "voice" || section() === "dictation"}>
+              <h2 class="settings-subhead">Dictation</h2>
               <DictationSettingsPage />
-            </Match>
-            <Match when={section() === "voice"}>
+              <h2 class="settings-subhead">Talking back</h2>
               <Voice onConnections={() => props.onLibrary("connections")} ws={props.ws} />
             </Match>
             <Match when={section() === "tools"}>

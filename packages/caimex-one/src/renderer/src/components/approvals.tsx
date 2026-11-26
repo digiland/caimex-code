@@ -1,7 +1,7 @@
 import { createResource, createSignal, For, Show } from "solid-js"
 import type { PermissionReply, PermissionRequest, QuestionRequest, Session } from "../api"
 import { tidyPath } from "../format"
-import { Icon } from "../icons"
+import { Placeholder } from "./list-state"
 import type { Workspace } from "../workspace"
 import { tierOf } from "./transcript"
 
@@ -151,11 +151,13 @@ export function Approvals(props: {
           <Show
             when={list().length > 0}
             fallback={
-              <p class="empty">
-                {items.loading
-                  ? "Checking waiting threads…"
-                  : "Nothing needs you. Questions from threads, and automations set to wait for your OK, show up here."}
-              </p>
+              items.loading ? (
+                <Placeholder rows={3} label="Checking waiting threads" />
+              ) : (
+                <p class="empty">
+                  Nothing needs you. Questions from threads, and automations set to wait for your OK, show up here.
+                </p>
+              )
             }
           >
             <div class="approvals-list">

@@ -6528,3 +6528,67 @@ button.turn-stats[aria-expanded="true"] {
   align-items: center;
   gap: 6px;
 }
+
+/* ---- list states (see list-state.tsx) ------------------------------------------ */
+.placeholder {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 0;
+}
+.placeholder-item {
+  display: block;
+  height: 14px;
+  width: var(--width, 70%);
+  border-radius: 6px;
+  background: var(--hover);
+  animation: placeholder-pulse 1.4s ease-in-out infinite;
+}
+.placeholder.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+}
+.placeholder.tiles .placeholder-item {
+  width: auto;
+  height: 150px;
+  border-radius: 10px;
+}
+@keyframes placeholder-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .placeholder-item {
+    animation: none;
+  }
+}
+.list-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px 0;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.list-failed p {
+  margin: 0;
+}
+.settings-subhead {
+  margin: 22px 0 2px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.settings-subhead:first-of-type {
+  margin-top: 6px;
+}
+/* The account menu fills the footer; Settings sits at the end. */
+.sidebar-foot > .menu:has(.account-chip) {
+  flex: 1;
+  min-width: 0;
+}
+.sidebar-foot .account-chip {
+  width: 100%;
+}

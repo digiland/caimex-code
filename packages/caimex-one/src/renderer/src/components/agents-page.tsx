@@ -1,4 +1,5 @@
 import { createMemo, createResource, createSignal, For, Match, onCleanup, Show, Switch, type JSX } from "solid-js"
+import { Failed, Placeholder } from "./list-state"
 import { ACCESS, accessLabel, accessOf, rulesFor, type Access } from "../access"
 import { automationThread, type Agent, type OwnAgent, type Session } from "../api"
 import { faceOf, isOwnAgent, portraitURL, reachOf, reachRules, withoutReach, type Reach } from "../avatars"
@@ -186,15 +187,10 @@ export function AgentList(props: { ws: Workspace; onNew: () => void }) {
               <p class="empty">No agents match "{query()}".</p>
             </Match>
             <Match when={ws.catalogFailed()}>
-              <div class="empty">
-                <p>Couldn't load agents from the Caimex service.</p>
-                <button class="button" onClick={() => ws.refreshCatalog()}>
-                  Try again
-                </button>
-              </div>
+              <Failed what="Couldn't load agents from the Caimex service." onRetry={() => ws.refreshCatalog()} />
             </Match>
             <Match when={true}>
-              <p class="empty">Loading agents…</p>
+              <Placeholder label="Loading agents" />
             </Match>
           </Switch>
         </Show>
