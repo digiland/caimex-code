@@ -439,6 +439,7 @@ export type HostRequest = ({
 } | {
     type: "limits",
 } | {
+    location: LocationRef?,
     type: "providers",
 } | {
     type: "info",
@@ -1034,6 +1035,7 @@ export type Panel = {
     bare: boolean?,
     close: string?,
     height: number?,
+    fit_screen: boolean?,
 }
 
 --- A footer action of a panel.
@@ -1991,13 +1993,13 @@ export type ConfigInfoEncoded = {
         artifacts: boolean?,
         console_watches: boolean?,
         recommended_api: boolean?,
-        model_speeds: boolean?,
         full_codemode: boolean?,
         machines: boolean?,
         home_memory: boolean?,
         project_overlay: boolean?,
         opencode_api: boolean?,
         mcp_skills: boolean?,
+        compaction_jobs: boolean?,
         sqlite_fts: boolean?,
         video_generate: (boolean | {
             model: (string | {
@@ -3117,7 +3119,7 @@ export type ModelSpeed = {
     faster: boolean,
 }
 
-export type ModelType = (("chat" | "decision" | "image" | "video") | string)
+export type ModelType = (("chat" | "decision" | "image" | "video" | "realtime" | "embedding" | "transcription") | string)
 
 export type ModelUpdated = _Event1<"model.updated", any>
 
@@ -4711,8 +4713,8 @@ export type Read = {
     pending: (self: Read, id: string) -> { SessionInboxInfo },
     --- The models of `location`, or where the TUI works; `nil` while they are not loaded.
     models: (self: Read, location: LocationRef?) -> { ModelInfo }?,
-    --- The providers where the TUI works; `nil` while they are not loaded.
-    providers: (self: Read) -> { ProviderInfo }?,
+    --- The providers of `location`, or where the TUI works; `nil` while they are not loaded.
+    providers: (self: Read, location: LocationRef?) -> { ProviderInfo }?,
     --- The OpenCode Console workspace's usage limits; `nil` while they are not loaded.
     limits: (self: Read) -> UsageLimitsInfo?,
     model: (self: Read) -> ModelRef?,
@@ -4764,8 +4766,8 @@ export type Host = {
     pending: (self: Read, id: string) -> { SessionInboxInfo },
     --- The models of `location`, or where the TUI works; `nil` while they are not loaded.
     models: (self: Read, location: LocationRef?) -> { ModelInfo }?,
-    --- The providers where the TUI works; `nil` while they are not loaded.
-    providers: (self: Read) -> { ProviderInfo }?,
+    --- The providers of `location`, or where the TUI works; `nil` while they are not loaded.
+    providers: (self: Read, location: LocationRef?) -> { ProviderInfo }?,
     --- The OpenCode Console workspace's usage limits; `nil` while they are not loaded.
     limits: (self: Read) -> UsageLimitsInfo?,
     model: (self: Read) -> ModelRef?,
@@ -5612,7 +5614,7 @@ export type Client = {
         }?, string?),
         list: (input: {
             location: { directory: string? }?,
-            types: { (("chat" | "decision" | "image" | "video") | string) }?,
+            types: { (("chat" | "decision" | "image" | "video" | "realtime" | "embedding" | "transcription") | string) }?,
         }?) -> ({
             location: LocationPublicRef,
             data: { ModelInfo },
