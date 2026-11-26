@@ -5784,44 +5784,6 @@ button.turn-stats[aria-expanded="true"] {
   margin-left: 2px;
 }
 
-.repo-strip {
-  margin-bottom: 14px;
-}
-.repo-switch {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.repo-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  max-width: 190px;
-  padding: 0 10px;
-  border-radius: 8px;
-  border: 0.5px solid var(--line);
-  background: var(--side);
-  color: var(--muted);
-  font-size: 12.5px;
-  font-weight: 500;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
-}
-.repo-pill:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-.repo-pill.current {
-  border-color: color-mix(in srgb, var(--primary) 45%, var(--line-strong));
-  background: color-mix(in srgb, var(--primary) 10%, var(--raised));
-  color: var(--text);
-}
-.repo-pill.open {
-  border-style: dashed;
-  background: transparent;
-}
-
 .home-hero {
   margin-bottom: 16px;
 }
@@ -6318,4 +6280,98 @@ button.turn-stats[aria-expanded="true"] {
   overflow: hidden;
   text-align: left;
   line-height: 1.45;
+}
+
+/* ---- automations ↔ agents ------------------------------------------------------
+   Template cards stack name, kind and what it does; `.scheduled` scopes them away from
+   the home page's `.starters button` rows, which share the class. */
+.scheduled .starters {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+  margin: 10px 0 0;
+}
+.scheduled .starter {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+  min-height: 92px;
+  padding: 14px 16px;
+  border: 0.5px solid var(--line);
+  border-top: 0.5px solid var(--line);
+  border-radius: 12px;
+  background: var(--raised);
+  box-shadow: var(--lift);
+  text-align: left;
+  font-size: 13px;
+}
+.scheduled .starter:hover {
+  background: var(--hover);
+}
+.scheduled .starter:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.scheduled .starter > .starter-top {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.scheduled .starter strong {
+  color: var(--text);
+  font-weight: 600;
+  font-size: 13.5px;
+}
+.scheduled .starter > .starter-about {
+  display: block;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.schedule-who {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.schedule-who-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.schedule-who-hint strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.profile-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.profile-section-head .ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.profile-section-head .ghost:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.profile-thread svg {
+  flex: none;
+  color: var(--faint);
+}
+.profile-thread.paused {
+  opacity: 0.6;
 }

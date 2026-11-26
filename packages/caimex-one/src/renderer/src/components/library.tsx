@@ -24,6 +24,8 @@ export function Library(props: {
   home?: string
   models: Model[]
   start?: LibraryTab
+  // Opened from an agent's profile: Automations starts a routine for this agent.
+  agent?: { id: string; at: number }
   ws: Workspace
   onOpen: (sessionID: string) => void
   onChanged: () => void
@@ -60,7 +62,7 @@ export function Library(props: {
               <Memory directory={props.directory} home={props.home} />
             </Match>
             <Match when={tab() === "scheduled"}>
-              <Scheduled ws={props.ws} onOpen={props.onOpen} />
+              <Scheduled ws={props.ws} onOpen={props.onOpen} agent={props.agent} />
             </Match>
             <Match when={tab() === "connections"}>
               <Connections api={props.api} directory={props.directory} onChanged={props.onChanged} />

@@ -1,12 +1,13 @@
 import { createMemo, createResource, createSignal, For, Match, onCleanup, Show, Switch, type JSX } from "solid-js"
 import { ACCESS, accessLabel, accessOf, rulesFor, type Access } from "../access"
-import type { Agent, OwnAgent, Session } from "../api"
+import { automationThread, type Agent, type OwnAgent, type Session } from "../api"
 import { faceOf, isOwnAgent, portraitURL, reachOf, reachRules, withoutReach, type Reach } from "../avatars"
 import { matches, relativeTime } from "../format"
 import { Icon, type IconName } from "../icons"
 import { lookOf, nameFromID } from "../looks"
 import { pickableRoles, roleHint, roleLabel } from "../threads"
 import type { Workspace } from "../workspace"
+import { automationAgent, describeTrigger } from "./scheduled"
 
 // Agents, the way a messaging app shows people: everyone you talk to down the side with
 // their last conversation, the conversation in the middle, and who they are (personality,
@@ -195,6 +196,8 @@ export function AgentStage(props: {
   starter: (seed?: { text: string; at: number }) => JSX.Element
   onEdit: (agent: OwnAgent | undefined, base?: Agent) => void
   onNew: () => void
+  // Open Automations to give this agent a routine.
+  onAutomate: (agentID: string) => void
 }) {
   const ws = props.ws
   const row = createMemo(() => agentRows(ws).find((item) => item.agent.id === ws.agentFocus()))
@@ -288,7 +291,7 @@ export function AgentStage(props: {
             </Show>
           </div>
           <Show when={profile()}>
-            <Profile ws={ws} row={current()} open={open()} onEdit={props.onEdit} />
+            <Profile ws={ws} row={current()} open={open()} onEdit={props.onEdit} onAutomate={props.onAutomate} />
           </Show>
         </div>
       )}
@@ -401,9 +404,25 @@ function Profile(props: {
   row: AgentRow
   open: Session | undefined
   onEdit: (agent: OwnAgent | undefined, base?: Agent) => void
+  onAutomate: (agentID: string) => void
 }) {
   const ws = props.ws
   const id = () => props.row.agent.id
+  // What this agent does on its own: the prompt automations whose thread it runs.
+  const [automations] = createResource(
+    () => id(),
+    () =>
+      ws
+        .api()
+        .automations()
+        .catch(() => []),
+  )
+  const routines = createMemo(() =>
+    (automations.latest ?? []).filter(
+      (job) => job.status !== "done" && automationAgent(job, ws.sessions.list) === id(),
+    ),
+  )
+  const isRoutine = (session: Session) => !!(session.metadata as { caimexJob?: unknown } | undefined)?.caimexJob
   const own = () => ws.ownAgents().find((agent) => agent.id === id())
   const [servers] = createResource(() =>
     ws
@@ -573,6 +592,41 @@ function Profile(props: {
       </Show>
 
       <section class="profile-section">
+        <h3 class="profile-section-head">
+          <span>
+            Automations <span class="count">{routines().length}</span>
+          </span>
+          <button class="ghost small" title={`Give ${displayName(id())} a routine`} onClick={() => props.onAutomate(id())}>
+            <Icon name="plus" size={13} />
+            Add
+          </button>
+        </h3>
+        <For each={routines()}>
+          {(job) => (
+            <button
+              class="profile-thread"
+              classList={{ paused: job.status !== "active" }}
+              title={job.status === "paused" ? "Paused" : "Open its thread"}
+              onClick={() => {
+                const thread = automationThread(job)
+                if (thread) ws.select(thread)
+              }}
+            >
+              <Icon name="clock" size={13} />
+              <span class="truncate">{job.name || "Automation"}</span>
+              <span class="contact-time">{job.status === "paused" ? "Paused" : describeTrigger(job.trigger)}</span>
+            </button>
+          )}
+        </For>
+        <Show when={!routines().length}>
+          <p class="lib-hint">
+            Nothing on a schedule. A routine lets {displayName(id())} work while you're away, like a morning brief or
+            keeping an eye on something.
+          </p>
+        </Show>
+      </section>
+
+      <section class="profile-section">
         <h3>
           Conversations <span class="count">{conversations().length}</span>
         </h3>
@@ -583,6 +637,9 @@ function Profile(props: {
               classList={{ current: props.open?.id === session.id }}
               onClick={() => ws.select(session.id)}
             >
+              <Show when={isRoutine(session)}>
+                <Icon name="clock" size={12} />
+              </Show>
               <span class="truncate">{ws.threadTitle(session.id)}</span>
               <span class="contact-time">{relativeTime(session.time.updated)}</span>
             </button>

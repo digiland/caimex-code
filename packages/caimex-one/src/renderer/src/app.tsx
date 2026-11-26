@@ -122,6 +122,8 @@ function Shell(props: { api: Api; reconnect: () => void }) {
   const [updateReady, setUpdateReady] = createSignal<{ version: string }>()
   const [browse, setBrowse] = createSignal<BrowseTab>()
   const [libraryTab, setLibraryTab] = createSignal<LibraryTab>()
+  // The agent an automation is being made for, when Automations was opened from its profile.
+  const [automationAgent, setAutomationAgent] = createSignal<{ id: string; at: number }>()
   const [agentEdit, setAgentEdit] = createSignal<{ agent?: OwnAgent; base?: Agent }>()
   // Light, dark or match macOS, reachable without opening Settings. Kept here so the
   // sidebar's button and Settings always show the same answer.
@@ -137,6 +139,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
   }
   const setLibraryOpen = (open: boolean, tab?: LibraryTab) => {
     setLibraryTab(tab)
+    setAutomationAgent(undefined)
     setLibraryOpenSignal(open)
   }
   // A file to open in the side panel's Made tab, and where the image studio works.
@@ -310,6 +313,10 @@ function Shell(props: { api: Api; reconnect: () => void }) {
                 ws={ws}
                 onNew={() => editAgent({})}
                 onEdit={(agent, base) => editAgent({ agent, base })}
+                onAutomate={(id) => {
+                  setLibraryOpen(true, "scheduled")
+                  setAutomationAgent({ id, at: Date.now() })
+                }}
                 starter={(seed) => (
                   <Composer
                     draftKey={`agent-${ws.agentFocus()}`}
@@ -476,6 +483,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
           home={ws.places()?.home}
           models={ws.catalog().models}
           start={libraryTab()}
+          agent={automationAgent()}
           ws={ws}
           onOpen={(sessionID) => {
             setLibraryOpen(false)

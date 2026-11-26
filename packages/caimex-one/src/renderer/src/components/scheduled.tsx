@@ -1,9 +1,11 @@
-import { createMemo, createResource, createSignal, For, Match, Show, Switch } from "solid-js"
-import { automationThread, type AutomationInfo, type AutomationRequest } from "../api"
+import { createEffect, createMemo, createResource, createSignal, For, Match, on, Show, Switch } from "solid-js"
+import { automationThread, type AutomationInfo, type AutomationRequest, type Session } from "../api"
+import { isOwnAgent } from "../avatars"
 import { relativeTime } from "../format"
 import { Icon } from "../icons"
 import { pickableRoles, roleLabel } from "../threads"
 import type { Workspace } from "../workspace"
+import { Avatar } from "./agents-page"
 
 // Library → Automations (OpenCode 2.4 / Caimex 2.4.1).
 // Runs on the service's automation engine (`experimental.automations`):
@@ -188,6 +190,15 @@ const OUTCOMES: Record<NonNullable<AutomationInfo["lastOutcome"]>, string> = {
   failed: "failed",
 }
 
+// Who runs a prompt automation: the agent of the thread it prompts. Shell and Code Mode
+// automations run without a model, so nobody does.
+export function automationAgent(job: AutomationInfo, sessions: Session[]) {
+  if (job.action.type !== "prompt") return undefined
+  if (job.action.to && "subagent" in job.action.to) return job.action.to.subagent
+  const thread = automationThread(job)
+  return sessions.find((session) => session.id === thread)?.agent ?? "build"
+}
+
 function summaryOf(job: AutomationInfo) {
   if (job.action.type === "prompt") return shown(job.action.prompt)
   if (job.action.type === "shell") return job.action.command
@@ -201,7 +212,13 @@ function actionLabel(action: AutomationInfo["action"]) {
   return "Prompt"
 }
 
-export function Scheduled(props: { ws: Workspace; onOpen: (sessionID: string) => void; onClose?: () => void }) {
+export function Scheduled(props: {
+  ws: Workspace
+  onOpen: (sessionID: string) => void
+  onClose?: () => void
+  // Opened from an agent's profile: start a new automation that this agent runs.
+  agent?: { id: string; at: number }
+}) {
   const ws = props.ws
   const api = () => ws.api()
   const [enabled, { refetch: recheck }] = createResource(() => window.caimex.schedules.enabled())
@@ -217,6 +234,10 @@ export function Scheduled(props: { ws: Workspace; onOpen: (sessionID: string) =>
   const [ran, setRan] = createSignal<string>()
 
   const roles = createMemo(() => pickableRoles(ws.catalog().agents))
+  const specialists = createMemo(() => roles().filter((agent) => !isOwnAgent(agent.id)))
+  const yours = createMemo(() => roles().filter((agent) => isOwnAgent(agent.id)))
+  // While set, every new draft (a template included) is run by this agent.
+  const [pinned, setPinned] = createSignal<string>()
   const titleOf = (job: AutomationInfo) =>
     job.name || (automationThread(job) ? ws.threadTitle(automationThread(job)!) : undefined) || "Automation"
 
@@ -258,9 +279,21 @@ export function Scheduled(props: { ws: Workspace; onOpen: (sessionID: string) =>
     setError(undefined)
     const roleIDs = roles().map((agent) => agent.id)
     const next = { ...blank(), ...preset }
+    if (pinned() && roleIDs.includes(pinned()!)) next.role = pinned()!
     if (!roleIDs.includes(next.role)) next.role = roleIDs.includes("research") ? "research" : (roleIDs[0] ?? "")
     setDraft(next)
   }
+  createEffect(
+    on(
+      () => props.agent?.at,
+      () => {
+        if (!props.agent) return
+        setPinned(props.agent.id)
+        // Templates are the quickest start; the form is one click away.
+        setDraft(undefined)
+      },
+    ),
+  )
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setDraft((current) => current && { ...current, [key]: value })
 
@@ -310,9 +343,11 @@ export function Scheduled(props: { ws: Workspace; onOpen: (sessionID: string) =>
       const minutes = current.timeoutMinutes.trim() ? Number(current.timeoutMinutes) : undefined
       const timeoutMs = minutes && Number.isFinite(minutes) && minutes > 0 ? Math.round(minutes * 60_000) : undefined
       const directory = await window.caimex.places.newTask(current.name)
+      const pinnedModel = ws.ownAgents().find((agent) => agent.id === current.role)?.model
       const session = await api().createSession({
         directory,
-        model: ws.newModel(),
+        // An agent with its own model keeps it; the service picks it when none is sent.
+        model: pinnedModel ? undefined : ws.newModel(),
         agent: current.role || undefined,
         title: current.name.trim(),
         metadata: {
@@ -582,7 +617,14 @@ export function Scheduled(props: { ws: Workspace; onOpen: (sessionID: string) =>
                   <label class="form-row">
                     <span>Who does it</span>
                     <select class="field" value={current().role} onChange={(event) => set("role", event.currentTarget.value)}>
-                      <For each={roles()}>{(agent) => <option value={agent.id}>{roleLabel(agent.id)}</option>}</For>
+                      <optgroup label="Specialists">
+                        <For each={specialists()}>{(agent) => <option value={agent.id}>{roleLabel(agent.id)}</option>}</For>
+                      </optgroup>
+                      <Show when={yours().length}>
+                        <optgroup label="Your agents">
+                          <For each={yours()}>{(agent) => <option value={agent.id}>{roleLabel(agent.id)}</option>}</For>
+                        </optgroup>
+                      </Show>
                     </select>
                   </label>
                 </Show>
@@ -640,6 +682,15 @@ export function Scheduled(props: { ws: Workspace; onOpen: (sessionID: string) =>
                 </div>
               </Show>
 
+              <Show when={current().actionKind === "prompt" && current().role}>
+                <p class="lib-hint schedule-who-hint">
+                  <Avatar id={current().role} size={18} />
+                  <span>
+                    {roleLabel(current().role)} runs it with its own personality, skills, connectors and access. Each run is
+                    a new message in one thread, listed under {roleLabel(current().role)} in Agents.
+                  </span>
+                </p>
+              </Show>
               <p class="lib-hint">
                 Times are {ZONE}.{" "}
                 <Switch>
@@ -675,9 +726,24 @@ export function Scheduled(props: { ws: Workspace; onOpen: (sessionID: string) =>
           <div class="schedule-bar">
             <div>
               <h3>Automations</h3>
-              <p class="lib-hint">
-                Prompts, shell commands, and Code Mode scripts running on schedules or MCP events.
-              </p>
+              <Show
+                when={pinned()}
+                fallback={
+                  <p class="lib-hint">Prompts, shell commands, and Code Mode scripts running on schedules or MCP events.</p>
+                }
+              >
+                {(id) => (
+                  <p class="lib-hint schedule-who-hint">
+                    <Avatar id={id()} size={18} />
+                    <span>
+                      New automations here are run by <strong>{roleLabel(id())}</strong>.{" "}
+                      <button class="link-button" onClick={() => setPinned(undefined)}>
+                        Anyone
+                      </button>
+                    </span>
+                  </p>
+                )}
+              </Show>
             </div>
             <div class="schedule-bar-actions">
               <button class="button quiet" disabled={busy()} onClick={() => void watchMcpEvent()} title="Ask an agent to subscribe to an MCP server event">
@@ -714,9 +780,9 @@ export function Scheduled(props: { ws: Workspace; onOpen: (sessionID: string) =>
             </p>
           </Show>
 
-          <Show when={!jobs.loading && !all().length && !jobs.error}>
+          <Show when={!jobs.loading && !jobs.error && (!all().length || pinned())}>
             <section class="lib-group">
-              <h4>Start from a template</h4>
+              <h4>{pinned() ? `Give ${roleLabel(pinned())} a routine` : "Start from a template"}</h4>
               <div class="starters">
                 <For each={STARTERS}>
                   {(starter) => (
@@ -725,7 +791,7 @@ export function Scheduled(props: { ws: Workspace; onOpen: (sessionID: string) =>
                         <strong>{starter.label}</strong>
                         <span class="schedule-badge">{starter.badge}</span>
                       </span>
-                      <span>{starter.about}</span>
+                      <span class="starter-about">{starter.about}</span>
                     </button>
                   )}
                 </For>
@@ -747,6 +813,14 @@ export function Scheduled(props: { ws: Workspace; onOpen: (sessionID: string) =>
                         size={14}
                       />
                       <strong class="truncate">{titleOf(job)}</strong>
+                      <Show when={automationAgent(job, ws.sessions.list)}>
+                        {(agent) => (
+                          <span class="schedule-who" title={`Run by ${roleLabel(agent())}`}>
+                            <Avatar id={agent()} size={16} />
+                            {roleLabel(agent())}
+                          </span>
+                        )}
+                      </Show>
                       <span class="schedule-badge kind">{actionLabel(job.action)}</span>
                       <Show when={job.trigger.type === "event"}>
                         <span class="schedule-badge event">MCP Event</span>

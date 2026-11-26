@@ -193,30 +193,6 @@ export function Home(props: {
           </button>
         </Show>
 
-        <Show when={code() && ws.project()}>
-          <div class="repo-strip">
-            <div class="repo-switch">
-              <For each={ws.recentFolders().slice(0, 4)}>
-                {(directory) => (
-                  <button
-                    class="repo-pill"
-                    classList={{ current: ws.project() === directory }}
-                    title={tidyPath(directory, ws.places()?.home)}
-                    onClick={() => ws.chooseProject(directory)}
-                  >
-                    <Icon name="folder" size={13} />
-                    <span class="truncate">{folderName(directory)}</span>
-                  </button>
-                )}
-              </For>
-              <button class="repo-pill open" title="Open another folder" onClick={() => void ws.pickProject()}>
-                <Icon name="plus" size={12} />
-                <span>Open…</span>
-              </button>
-            </div>
-          </div>
-        </Show>
-
         <div class="home-hero">
           <h1>
             {code()
