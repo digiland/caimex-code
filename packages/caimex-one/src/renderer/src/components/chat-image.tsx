@@ -1,4 +1,4 @@
-import { createContext, createResource, createSignal, Match, onCleanup, Show, Switch, useContext } from "solid-js"
+import { createContext, createResource, createSignal, For, Match, onCleanup, Show, Switch, useContext } from "solid-js"
 import type { Message, ToolPart } from "../api"
 import { Icon } from "../icons"
 import { local } from "../keys"
@@ -11,14 +11,37 @@ import { modelName } from "./images"
 // picture…" shows until the notice comes; the picture itself appears where it arrived,
 // just before what the assistant says about it.
 
-export const IMAGE_TOOL = "experimental_image_generate"
-export const isImageJob = (part: { type: string; name?: string }) => part.type === "tool" && part.name === IMAGE_TOOL
+// Videos work the same way, from the video tool. The service named both "experimental_…"
+// before 2.4; threads from then still carry the old names.
+const IMAGE_TOOLS = new Set(["generate_image", "experimental_image_generate"])
+const VIDEO_TOOLS = new Set(["generate_video", "experimental_video_generate"])
+const isTool = (part: { type: string; name?: string }, names: Set<string>) =>
+  part.type === "tool" && !!part.name && names.has(part.name)
+export const isVideoJob = (part: { type: string; name?: string }) => isTool(part, VIDEO_TOOLS)
+export const isImageJob = (part: { type: string; name?: string }) => isTool(part, IMAGE_TOOLS) || isVideoJob(part)
 
-export type ImageResult = { state: string; path?: string; model?: string; error?: string; prompt?: string }
+export type ImageResult = {
+  state: string
+  path?: string
+  // A video job can save more than one.
+  paths?: string[]
+  video?: boolean
+  model?: string
+  error?: string
+  prompt?: string
+}
 
-type Notice = { type: string; text?: string; metadata?: { source?: string; jobID?: string; state?: string } }
-export const isImageNotice = (message: { type: string }) =>
-  message.type === "synthetic" && (message as Notice).metadata?.source === IMAGE_TOOL
+type Notice = {
+  type: string
+  text?: string
+  metadata?: { source?: string; jobID?: string; state?: string; path?: string }
+}
+const noticeSource = (message: { type: string }) =>
+  message.type === "synthetic" ? (message as Notice).metadata?.source : undefined
+export const isImageNotice = (message: { type: string }) => {
+  const source = noticeSource(message)
+  return !!source && (IMAGE_TOOLS.has(source) || VIDEO_TOOLS.has(source))
+}
 
 // Every finished job in a thread, by job id: "Saved image: <file> (<provider/model>)."
 // Each carries the prompt it was asked with, from the tool call that started it.
@@ -37,7 +60,22 @@ export function imageResults(messages: Message[]) {
     const notice = message as Notice
     const id = notice.metadata?.jobID
     if (!id) continue
-    const body = (notice.text ?? "").replace(/^<image[^>]*>\n?|\n?<\/image>$/g, "").trim()
+    // The notice is wrapped in a tag (<image …>, <background-result kind="video" …>).
+    const body = (notice.text ?? "").replace(/^<[^>]+>\n?|\n?<\/[^>]+>$/g, "").trim()
+    if (VIDEO_TOOLS.has(notice.metadata?.source ?? "")) {
+      // "Saved video: <file>." or "Saved 2 videos: <a>, <b>."
+      const one = /Saved video: (.+)\.$/m.exec(body)?.[1]
+      const many = /Saved \d+ videos: (.+)\.$/m.exec(body)?.[1]?.split(", ")
+      const paths = many ?? (one ? [one] : [])
+      const state = notice.metadata?.state ?? (paths.length ? "completed" : "error")
+      results.set(
+        id,
+        paths.length
+          ? { state, path: paths[0], paths, video: true }
+          : { state, video: true, error: body || undefined },
+      )
+      continue
+    }
     const saved = /Saved image: (.+) \(([^()]*)\)\./.exec(body)
     const state = notice.metadata?.state ?? (saved ? "completed" : "error")
     results.set(id, saved ? { state, path: saved[1], model: saved[2] } : { state, error: body || undefined })
@@ -73,6 +111,7 @@ export function ImageRequest(props: { part: ToolPart }) {
     return !!job && results().has(job)
   }
   const prompt = () => (typeof props.part.state.input?.prompt === "string" ? props.part.state.input.prompt : "")
+  const what = () => (isVideoJob(props.part) ? "video" : "picture")
   return (
     <Show when={!done()}>
       <figure class="chat-image" data-ui="chat-image-request">
@@ -81,14 +120,15 @@ export function ImageRequest(props: { part: ToolPart }) {
           fallback={
             <div class="chat-image-failed">
               <Icon name="image" size={16} />
-              Couldn't start the picture: {props.part.state.error?.message ?? "the image tool failed"}
+              Couldn't start the {what()}: {props.part.state.error?.message ?? `the ${what()} tool failed`}
             </div>
           }
         >
           <div class="chat-image-pending" role="status" title={prompt()}>
             <div class="chat-image-skeleton" />
             <span>
-              <span class="pulse" /> Making a picture… <Elapsed since={props.part.time?.created} />
+              <span class="pulse" /> {what() === "video" ? "Making a video… this can take a few minutes" : "Making a picture…"}{" "}
+              <Elapsed since={props.part.time?.created} />
             </span>
           </div>
         </Show>
@@ -114,6 +154,103 @@ function Elapsed(props: { since?: number }) {
 
 // A finished picture, where it arrived.
 export function ChatImage(props: { jobID: string }) {
+  const results = useContext(ImageResultsContext)
+  return (
+    <Show when={results().get(props.jobID)?.video} fallback={<ChatPicture jobID={props.jobID} />}>
+      <ChatVideo jobID={props.jobID} />
+    </Show>
+  )
+}
+
+// A finished video, where it arrived: played in place, with the same keep-and-show rules
+// as a picture (a chat keeps its videos in videos/).
+function ChatVideo(props: { jobID: string }) {
+  const results = useContext(ImageResultsContext)
+  const keepIn = useContext(KeepImagesContext)
+  const [note, setNote] = createSignal<string>()
+  const result = () => results().get(props.jobID)
+  const made = () => (result()?.state === "completed" ? result()?.paths : undefined)
+  const [shown] = createResource(made, async (files): Promise<string[] | false> => {
+    const kept = await Promise.all(
+      files.map(async (file) => {
+        try {
+          if (keepIn) return await window.caimex.studio.keepImage({ directory: keepIn, path: file })
+        } catch {
+          // fall through to showing it where it was saved
+        }
+        try {
+          return (await window.caimex.studio.allowImage(file)) ? file : undefined
+        } catch {
+          return undefined
+        }
+      }),
+    )
+    const ok = kept.filter((file): file is string => !!file)
+    return ok.length ? ok : false
+  })
+  const paths = () => {
+    const where = shown()
+    return Array.isArray(where) ? where : undefined
+  }
+  const save = async (path: string) => {
+    try {
+      if (await window.caimex.studio.saveImageAs(path)) setNote("Saved")
+    } catch (failure) {
+      setNote(failure instanceof Error ? failure.message : String(failure))
+    }
+    setTimeout(() => setNote(undefined), 4000)
+  }
+  return (
+    <figure class="chat-image chat-video" data-ui="chat-video">
+      <Switch>
+        <Match when={result() && result()!.state !== "completed"}>
+          <div class="chat-image-failed">
+            <Icon name="image" size={16} />
+            {result()!.state === "cancelled" ? "The video was cancelled." : (result()!.error ?? "The video failed.")}
+          </div>
+        </Match>
+        <Match when={paths()}>
+          <For each={paths()}>
+            {(path) => (
+              <>
+                <video class="chat-video-frame" src={previewURL(path)} controls preload="metadata" playsinline />
+                <figcaption>
+                  <span class="chat-image-caption" title={result()?.prompt}>
+                    {result()?.prompt ?? path.split("/").at(-1)}
+                  </span>
+                  <span class="chat-image-actions">
+                    <button class="ghost" title="Save a copy somewhere else" onClick={() => void save(path)}>
+                      <Icon name="download" size={13} />
+                    </button>
+                    <button class="ghost" title={local("Show in Finder")} onClick={() => void window.caimex.reveal(path)}>
+                      <Icon name="folder" size={13} />
+                    </button>
+                  </span>
+                </figcaption>
+              </>
+            )}
+          </For>
+          <Show when={note()}>
+            <span class="chat-image-meta">{note()}</span>
+          </Show>
+        </Match>
+        <Match when={made() && shown() === false}>
+          <div class="chat-image-failed">
+            <Icon name="image" size={16} />
+            The video was saved, but it can't be played here: {made()!.join(", ")}
+          </div>
+        </Match>
+        <Match when={true}>
+          <div class="chat-image-pending" role="status">
+            <div class="chat-image-skeleton" />
+          </div>
+        </Match>
+      </Switch>
+    </figure>
+  )
+}
+
+function ChatPicture(props: { jobID: string }) {
   const results = useContext(ImageResultsContext)
   const edit = useContext(EditImageContext)
   const keepIn = useContext(KeepImagesContext)

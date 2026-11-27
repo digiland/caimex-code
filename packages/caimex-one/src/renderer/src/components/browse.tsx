@@ -49,6 +49,7 @@ export function Artifacts(props: { ws: Workspace; api: Api; onOpen: (session: Se
     (
       [
         ["image", "Images", "image"],
+        ["video", "Videos", "play"],
         ["design", "Designs", "brush"],
         ["document", "Documents", "file"],
       ] as const
@@ -93,9 +94,17 @@ export function Artifacts(props: { ws: Workspace; api: Api; onOpen: (session: Se
                       onClick={() => props.onOpen(item.session, item.full)}
                     >
                       <span class="artifact-preview">
-                        <Show when={item.kind === "image"} fallback={<Icon name={group.icon} size={18} />}>
-                          <img src={`${previewURL(item.full)}?thumb=320`} alt="" loading="lazy" decoding="async" />
-                        </Show>
+                        <Switch fallback={<Icon name={group.icon} size={18} />}>
+                          <Match when={item.kind === "image"}>
+                            <img src={`${previewURL(item.full)}?thumb=320`} alt="" loading="lazy" decoding="async" />
+                          </Match>
+                          <Match when={item.kind === "video"}>
+                            <video src={`${previewURL(item.full)}#t=0.5`} preload="metadata" muted />
+                            <span class="video-badge">
+                              <Icon name="play" size={12} />
+                            </span>
+                          </Match>
+                        </Switch>
                       </span>
                       <span class="artifact-name truncate">{item.name}</span>
                       <span class="artifact-where truncate">{props.ws.threadTitle(item.session.id)}</span>

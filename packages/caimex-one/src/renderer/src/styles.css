@@ -6588,3 +6588,46 @@ button.turn-stats[aria-expanded="true"] {
     display: none;
   }
 }
+
+/* ---- videos ------------------------------------------------------------------ */
+.chat-video-frame {
+  display: block;
+  width: 100%;
+  max-height: 420px;
+  border-radius: 12px;
+  background: #000;
+}
+.chat-video figcaption {
+  margin-top: 6px;
+}
+.stage-video {
+  display: block;
+  width: 100%;
+  max-height: 100%;
+  border-radius: 8px;
+  background: #000;
+}
+.video-thumb,
+.artifact-preview {
+  position: relative;
+}
+.video-thumb video,
+.artifact-preview video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+.video-badge {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 99px;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+}

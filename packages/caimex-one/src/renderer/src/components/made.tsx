@@ -26,9 +26,18 @@ export { previewURL }
 
 const DESIGN = /\.(html?|svg)$/i
 const IMAGE = /\.(png|jpe?g|webp|gif)$/i
+const VIDEO = /\.(mp4|m4v|mov|webm)$/i
 const DOCUMENT = /\.(md|pdf|txt|csv)$/i
 export const kindOf = (path: string) =>
-  DESIGN.test(path) ? "design" : IMAGE.test(path) ? "image" : DOCUMENT.test(path) ? "document" : undefined
+  DESIGN.test(path)
+    ? "design"
+    : IMAGE.test(path)
+      ? "image"
+      : VIDEO.test(path)
+        ? "video"
+        : DOCUMENT.test(path)
+          ? "document"
+          : undefined
 
 // Folders that are never the work itself.
 const SKIP = /^(\.|node_modules$|__pycache__$|dist$|build$|venv$|\.venv$)/
@@ -96,6 +105,7 @@ export function Made(props: {
       [
         ["design", "Designs"],
         ["image", "Images"],
+        ["video", "Videos"],
         ["document", "Documents"],
       ] as const
     )
@@ -142,13 +152,22 @@ export function Made(props: {
               <h3>
                 {group.label} <span class="count">{group.items.length}</span>
               </h3>
-              <div class={group.kind === "image" ? "made-grid" : "made-list"}>
+              <div class={group.kind === "image" || group.kind === "video" ? "made-grid" : "made-list"}>
                 <For each={group.items}>
                   {(path) => (
                     <Switch>
                       <Match when={group.kind === "image"}>
                         <button class="made-thumb" title={path} onClick={() => setViewing(path)}>
                           <img src={`${previewURL(`${props.directory}/${path}`)}?thumb=320`} alt={path} loading="lazy" decoding="async" />
+                        </button>
+                      </Match>
+                      <Match when={group.kind === "video"}>
+                        <button class="made-thumb video-thumb" title={path} onClick={() => setViewing(path)}>
+                          {/* The first frame stands in for a thumbnail; #t nudges past a black opening frame. */}
+                          <video src={`${previewURL(`${props.directory}/${path}`)}#t=0.5`} preload="metadata" muted />
+                          <span class="video-badge">
+                            <Icon name="play" size={12} />
+                          </span>
                         </button>
                       </Match>
                       <Match when={group.kind === "design"}>
@@ -329,6 +348,9 @@ function Stage(props: {
         </Match>
         <Match when={props.kind === "image"}>
           <img class="stage-image" src={previewURL(props.path)} alt="" />
+        </Match>
+        <Match when={props.kind === "video"}>
+          <video class="stage-video" src={previewURL(props.path)} controls preload="metadata" playsinline />
         </Match>
         <Match when={props.path.endsWith(".pdf")}>
           <iframe class="stage-pdf" src={previewURL(props.path)} title={props.path} />

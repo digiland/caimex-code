@@ -1,6 +1,7 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, watch, writeFileSync } from "node:fs"
+import { copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, watch, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve } from "node:path"
+import { Readable } from "node:stream"
 import { pathToFileURL } from "node:url"
 import { createHash } from "node:crypto"
 import { BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, net, protocol, shell } from "electron"
@@ -46,6 +47,10 @@ const TYPES: Record<string, string> = {
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
   ".gif": "image/gif",
+  ".mp4": "video/mp4",
+  ".m4v": "video/mp4",
+  ".mov": "video/quicktime",
+  ".webm": "video/webm",
   ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".json": "application/json",
@@ -55,6 +60,39 @@ const TYPES: Record<string, string> = {
   ".woff2": "font/woff2",
   ".woff": "font/woff",
   ".ttf": "font/ttf",
+}
+
+// What the assistant makes that the app shows as a picture or a video.
+const PICTURE = /\.(png|jpe?g|webp|gif)$/i
+const VIDEO = /\.(mp4|m4v|mov|webm)$/i
+const MEDIA = /\.(png|jpe?g|webp|gif|mp4|m4v|mov|webm)$/i
+
+// A video is played in pieces: the player asks for byte ranges to start quickly and to
+// seek, and a whole-file answer would make it wait for, and hold, the entire file.
+function serveVideo(path: string, range: string | null) {
+  const size = statSync(path).size
+  const type = TYPES[extname(path).toLowerCase()] ?? "video/mp4"
+  const match = range && /^bytes=(\d*)-(\d*)$/.exec(range.trim())
+  if (!match) {
+    const body = Readable.toWeb(createReadStream(path)) as unknown as ReadableStream
+    return new Response(body, {
+      headers: { "content-type": type, "content-length": String(size), "accept-ranges": "bytes" },
+    })
+  }
+  const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]))
+  const end = match[1] && match[2] ? Math.min(Number(match[2]), size - 1) : size - 1
+  if (start >= size || start > end)
+    return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}` } })
+  const body = Readable.toWeb(createReadStream(path, { start, end })) as unknown as ReadableStream
+  return new Response(body, {
+    status: 206,
+    headers: {
+      "content-type": type,
+      "content-length": String(end - start + 1),
+      "content-range": `bytes ${start}-${end}/${size}`,
+      "accept-ranges": "bytes",
+    },
+  })
 }
 
 // Galleries ask for preview://file/<path>?thumb=<width>: a small JPEG instead of the
@@ -97,6 +135,7 @@ export function servePreview() {
       statSync(path).isDirectory()
     )
       return new Response("Not found", { status: 404 })
+    if (VIDEO.test(path)) return serveVideo(path, request.headers.get("range"))
     const thumb = Number(url.searchParams.get("thumb"))
     if (thumb > 0 && THUMBABLE.has(extname(path).toLowerCase())) {
       const small = thumbnail(path, Math.min(thumb, 1024))
@@ -328,7 +367,7 @@ export function registerStudio() {
   // A picture the assistant made in a chat may be saved outside the chat's folder (the
   // service's temp folder): the preview may show that one file, and nothing beside it.
   ipcMain.handle("studio:allowImage", (_event, path: unknown) => {
-    if (typeof path !== "string" || !isAbsolute(path) || !/\.(png|jpe?g|webp|gif)$/i.test(path)) return false
+    if (typeof path !== "string" || !isAbsolute(path) || !MEDIA.test(path)) return false
     if (!existsSync(path)) return false
     allowed.add(resolve(path))
     return true
@@ -340,11 +379,11 @@ export function registerStudio() {
   ipcMain.handle("studio:keepImage", (_event, input: unknown) => {
     const { directory, path } = (input ?? {}) as { directory?: unknown; path?: unknown }
     if (typeof directory !== "string" || !isAbsolute(directory) || !existsSync(directory)) throw new Error("No folder")
-    if (typeof path !== "string" || !isAbsolute(path) || !/\.(png|jpe?g|webp|gif)$/i.test(path) || !existsSync(path))
+    if (typeof path !== "string" || !isAbsolute(path) || !MEDIA.test(path) || !existsSync(path))
       throw new Error("No picture")
     allowed.add(resolve(directory))
     if (inside(resolve(path), resolve(directory))) return path
-    const folder = join(directory, "images")
+    const folder = join(directory, VIDEO.test(path) ? "videos" : "images")
     mkdirSync(folder, { recursive: true })
     const kept = join(folder, basename(path))
     if (!existsSync(kept)) copyFileSync(path, kept)
@@ -354,7 +393,13 @@ export function registerStudio() {
   // One picture from a thread's folder: onto the clipboard, saved elsewhere, or to the Trash.
   const picture = (path: unknown) => {
     if (typeof path !== "string" || !servable(path) || !existsSync(path)) throw new Error("Not available")
-    if (!/\.(png|jpe?g|webp|gif)$/i.test(path)) throw new Error("Not an image")
+    if (!PICTURE.test(path)) throw new Error("Not an image")
+    return path
+  }
+  // Saving a copy elsewhere works for videos too.
+  const media = (path: unknown) => {
+    if (typeof path !== "string" || !servable(path) || !existsSync(path)) throw new Error("Not available")
+    if (!MEDIA.test(path)) throw new Error("Not a picture or video")
     return path
   }
   // Always as PNG, which every app pastes; a JPEG or WebP is converted on the way.
@@ -365,7 +410,7 @@ export function registerStudio() {
     await clipboard.write([new ClipboardItem({ "image/png": png })])
   })
   ipcMain.handle("studio:saveImageAs", async (event, path: unknown) => {
-    const source = picture(path)
+    const source = media(path)
     const window = BrowserWindow.fromWebContents(event.sender)
     const options = { defaultPath: join(homedir(), "Downloads", basename(source)) }
     const choice = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options)
