@@ -222,7 +222,8 @@ it.live("serves the HttpApi and enforces Basic auth like the Node server", () =>
       Effect.flatMap(Schema.decodeUnknownEffect(ServerInfo)),
     )
     expect(body.version).toBe("test-version")
-    expect(body.paths.tmp).toEndWith("opencode")
+    // Caimex: the app id is "caimex" (util/src/global.ts).
+    expect(body.paths.tmp).toEndWith("caimex")
     expect(body.capabilities?.persistentPty).toBe(true)
   }),
 )
