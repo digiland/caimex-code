@@ -29,13 +29,18 @@ function onPath() {
   return undefined
 }
 
+// The `caimex` command line the person installed, if any: install.sh puts it in
+// ~/.local/bin on every platform; npm puts it on the PATH.
+export function installedCli() {
+  const local = join(homedir(), ".local", "bin", `caimex${EXE}`)
+  return existsSync(local) ? local : onPath()
+}
+
 function binary() {
   const override = process.env.CAIMEX_CLI_PATH
   if (override) return override
   if (app.isPackaged) return join(process.resourcesPath, `caimex-cli${EXE}`)
-  // install.sh puts it in ~/.local/bin on every platform; npm puts it on the PATH.
-  const local = join(homedir(), ".local", "bin", `caimex${EXE}`)
-  return existsSync(local) ? local : (onPath() ?? local)
+  return installedCli() ?? join(homedir(), ".local", "bin", `caimex${EXE}`)
 }
 
 async function run(path: string, args: string[]) {

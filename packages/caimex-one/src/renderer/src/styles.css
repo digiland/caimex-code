@@ -7080,3 +7080,18 @@ button.turn-stats[aria-expanded="true"] {
   padding: 12px 0;
   background: var(--ground);
 }
+
+/* An action in the status bar (Update service): looks like the status around it until
+   hovered, then like a link. */
+.status-action {
+  border-radius: 6px;
+  padding: 0 6px;
+  color: var(--primary);
+  font-weight: 500;
+}
+.status-action:hover:not(:disabled) {
+  background: var(--hover);
+}
+.status-action:disabled {
+  color: var(--faint);
+}

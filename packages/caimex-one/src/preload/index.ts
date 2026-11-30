@@ -92,6 +92,10 @@ contextBridge.exposeInMainWorld("caimex", {
       return () => void ipcRenderer.removeListener(`dictation:${channel}`, wrapped)
     },
   },
+  serviceUpdate: {
+    check: () => ipcRenderer.invoke("service-update:check"),
+    run: () => ipcRenderer.invoke("service-update:run"),
+  },
   schedules: {
     enabled: () => ipcRenderer.invoke("schedules:enabled"),
     enable: () => ipcRenderer.invoke("schedules:enable"),

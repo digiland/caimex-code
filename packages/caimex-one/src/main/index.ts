@@ -25,6 +25,7 @@ import { registerFeedback } from "./feedback"
 import { registerSchedules } from "./schedules"
 import { registerTools } from "./tools"
 import { registerSecrets } from "./secrets"
+import { registerServiceUpdate } from "./service-update"
 import { registerDictation } from "./dictation"
 import { registerPermissions } from "./permissions"
 import { registerUpdates } from "./updater"
@@ -187,6 +188,7 @@ registerPlaces()
 registerStudio()
 registerAgents()
 registerSecrets()
+registerServiceUpdate()
 registerFeedback()
 registerTools()
 registerSchedules()

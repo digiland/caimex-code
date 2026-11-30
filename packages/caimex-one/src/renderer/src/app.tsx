@@ -575,14 +575,15 @@ function Shell(props: { api: Api; reconnect: () => void }) {
 // shows pictures and videos for (generate_image, generate_video), arrived in 2.4.1. An
 // older one still works for chat, so this warns rather than refusing to start.
 const MIN_SERVICE = "2.4.1"
-function tooOld(version: string | undefined) {
-  // A build from source says 0.0.0-…; it is as new as the checkout, so no warning.
+// Whether `version` is older than `than` (X.Y.Z); a build from source (0.0.0-…) never is.
+function older(version: string | undefined, than: string) {
   if (!version || !/^\d+\.\d+\.\d+/.test(version) || version.startsWith("0.0.0")) return false
   const parts = (text: string) => text.split(/[.-]/).slice(0, 3).map(Number)
-  const [a, b] = [parts(version), parts(MIN_SERVICE)]
+  const [a, b] = [parts(version), parts(than)]
   for (let index = 0; index < 3; index++) if (a[index] !== b[index]) return a[index] < b[index]
   return false
 }
+const tooOld = (version: string | undefined) => older(version, MIN_SERVICE)
 
 // The one place for numbers: how full the model's window is, what the thread has cost,
 // and whether the service is there. Nothing in it needs acting on, so it stays small.
@@ -596,13 +597,62 @@ function StatusBar(props: { ws: Workspace; noThread?: boolean }) {
     return current
   }
   const working = () => ws.sessions.list.filter((item) => ws.busy(item.id) && !ws.waiting().has(item.id)).length
+  // A newer Caimex than the running service, when the installed command line can get it.
+  const [release, { refetch: recheckRelease }] = createResource(() =>
+    window.caimex.serviceUpdate.check().catch(() => undefined),
+  )
+  {
+    const timer = setInterval(() => void recheckRelease(), 6 * 60 * 60 * 1000)
+    onCleanup(() => clearInterval(timer))
+  }
+  const newer = () => {
+    const found = release.latest
+    return found?.installed && found.latest && older(ws.version(), found.latest) ? found.latest : undefined
+  }
+  const [updating, setUpdating] = createSignal(false)
+  function offerUpdate(version: string) {
+    ws.confirm({
+      title: `Update the Caimex service to ${version}?`,
+      body: "This runs caimex upgrade, then restarts the service. Nothing is running now, so nothing is interrupted, and your threads stay. The command line and Caimex Code use the new version too.",
+      action: "Update",
+      run: () => {
+        setUpdating(true)
+        void window.caimex.serviceUpdate
+          .run()
+          .then(() => {
+            ws.say(`The Caimex service is now ${version}`)
+            ws.reconnect()
+            void recheckRelease()
+          })
+          .catch((error: unknown) => ws.say(error instanceof Error ? error.message : String(error)))
+          .finally(() => setUpdating(false))
+      },
+    })
+  }
   return (
     <footer class="status">
       <span class="status-item" title={ws.online() === false ? "Reconnecting to the background service" : "Connected"}>
         <span class="dot" classList={{ read: ws.online() !== false, run: ws.online() === false }} />
         {ws.online() === false ? "Reconnecting" : `Caimex ${ws.version() ?? ""}`}
       </span>
-      <Show when={tooOld(ws.version())}>
+      <Show when={newer()}>
+        {(next) => (
+          <button
+            class="status-item status-action"
+            classList={{ alert: tooOld(ws.version()) }}
+            disabled={updating() || working() > 0}
+            title={
+              working() > 0
+                ? "Finish or stop the work that's running first: updating restarts the service"
+                : `Runs caimex upgrade, then restarts the service on ${next()}`
+            }
+            onClick={() => offerUpdate(next())}
+          >
+            {updating() ? "Updating the service…" : `Update service to ${next()}`}
+          </button>
+        )}
+      </Show>
+      <Show when={!newer() && tooOld(ws.version())}>
         <span
           class="status-item alert"
           title={`Some features (automations, images and videos in chat) need Caimex ${MIN_SERVICE} or later. Run \`caimex upgrade\` in a terminal, then restart Caimex One.`}

@@ -55,6 +55,11 @@ declare global {
         askPaste(): Promise<boolean>
         on(channel: "start" | "finish" | "cancel" | "insert" | "history", listener: (value: unknown) => void): () => void
       }
+      // Whether the installed `caimex` can be upgraded, and the newest release (main/service-update.ts).
+      serviceUpdate: {
+        check(): Promise<{ installed: boolean; latest?: string }>
+        run(): Promise<void>
+      }
       schedules: {
         enabled(): Promise<boolean>
         enable(): Promise<void>
