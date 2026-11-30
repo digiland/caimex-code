@@ -567,6 +567,19 @@ function Shell(props: { api: Api; reconnect: () => void }) {
   )
 }
 
+// The oldest service this app is built against: automations, and the tool names the chat
+// shows pictures and videos for (generate_image, generate_video), arrived in 2.4.1. An
+// older one still works for chat, so this warns rather than refusing to start.
+const MIN_SERVICE = "2.4.1"
+function tooOld(version: string | undefined) {
+  // A build from source says 0.0.0-…; it is as new as the checkout, so no warning.
+  if (!version || !/^\d+\.\d+\.\d+/.test(version) || version.startsWith("0.0.0")) return false
+  const parts = (text: string) => text.split(/[.-]/).slice(0, 3).map(Number)
+  const [a, b] = [parts(version), parts(MIN_SERVICE)]
+  for (let index = 0; index < 3; index++) if (a[index] !== b[index]) return a[index] < b[index]
+  return false
+}
+
 // The one place for numbers: how full the model's window is, what the thread has cost,
 // and whether the service is there. Nothing in it needs acting on, so it stays small.
 function StatusBar(props: { ws: Workspace; noThread?: boolean }) {
@@ -585,6 +598,14 @@ function StatusBar(props: { ws: Workspace; noThread?: boolean }) {
         <span class="dot" classList={{ read: ws.online() !== false, run: ws.online() === false }} />
         {ws.online() === false ? "Reconnecting" : `Caimex ${ws.version() ?? ""}`}
       </span>
+      <Show when={tooOld(ws.version())}>
+        <span
+          class="status-item alert"
+          title={`Some features (automations, images and videos in chat) need Caimex ${MIN_SERVICE} or later. Run \`caimex upgrade\` in a terminal, then restart Caimex One.`}
+        >
+          Update the Caimex service to {MIN_SERVICE}
+        </span>
+      </Show>
       <Show when={working() > 0}>
         <span class="status-item">{working()} working</span>
       </Show>
