@@ -6631,3 +6631,8 @@ button.turn-stats[aria-expanded="true"] {
   background: rgb(0 0 0 / 0.55);
   color: #fff;
 }
+.boot-detail {
+  font: 12px/1.5 var(--mono);
+  color: var(--faint);
+  word-break: break-word;
+}

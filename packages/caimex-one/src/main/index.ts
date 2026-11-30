@@ -128,6 +128,15 @@ function createWindow() {
     },
   })
   window.once("ready-to-show", () => window?.show())
+  // The page's process can die (out of memory, a GPU fault). Load it again rather than
+  // leave a blank window; give up after a few quick deaths in a row so it can't loop.
+  let deaths: number[] = []
+  window.webContents.on("render-process-gone", (_event, details) => {
+    if (details.reason === "clean-exit") return
+    deaths = [...deaths.filter((at) => Date.now() - at < 60_000), Date.now()]
+    console.warn("[window] renderer gone:", details.reason)
+    if (deaths.length <= 3) window?.webContents.reload()
+  })
   window.on("closed", () => (window = undefined))
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//.test(url)) void shell.openExternal(url)
