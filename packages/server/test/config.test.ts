@@ -99,6 +99,38 @@ it.live("updates the global shell without replacing unrelated JSONC", () =>
   }),
 )
 
+// Caimex: /opencode-free writes the opt-in here, and leaves the shell alone when it doesn't send one.
+it.live("turns the OpenCode free models opt-in on and off without touching the shell", () =>
+  Effect.gen(function* () {
+    const tmp = yield* Effect.acquireDisposable(Effect.promise(() => tmpdir("opencode-config-free-")))
+    const global = path.join(tmp.path, "global")
+    const config = path.join(global, "opencode.jsonc")
+    yield* Effect.promise(() => fs.mkdir(global, { recursive: true }))
+    yield* Effect.promise(() => fs.writeFile(config, `{\n  // keep this comment\n  "shell": "bash"\n}\n`))
+    const server = yield* startServer(global)
+    const patch = (body: unknown) =>
+      Effect.promise(() =>
+        fetch(new URL("/api/experimental/config", server.base), {
+          method: "PATCH",
+          headers: { ...server.headers, "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      )
+    const read = Effect.promise(() => fs.readFile(config, "utf8"))
+
+    expect((yield* patch({ opencode_free_models: true })).status).toBe(204)
+    const on = yield* read
+    expect(on).toContain("// keep this comment")
+    expect(on).toContain('"shell": "bash"')
+    expect(on).toContain('"opencode_free_models": true')
+
+    expect((yield* patch({ opencode_free_models: null })).status).toBe(204)
+    const off = yield* read
+    expect(off).toContain('"shell": "bash"')
+    expect(off).not.toContain("opencode_free_models")
+  }),
+)
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }

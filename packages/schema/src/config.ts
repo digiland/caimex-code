@@ -121,7 +121,9 @@ export class Info extends Schema.Class<Info>("Config.Info")({
 }) {}
 
 export const Patch = Schema.Struct({
-  shell: Schema.NullOr(Schema.String),
+  shell: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  // Caimex: sets `experimental.opencode_free_models`; null removes it. Left out, it is left alone, as is `shell`.
+  opencode_free_models: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
 }).annotate({ identifier: "Config.Patch" })
 export interface Patch extends Schema.Schema.Type<typeof Patch> {}
 

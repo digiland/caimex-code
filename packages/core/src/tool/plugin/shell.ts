@@ -8,8 +8,7 @@ import type { Tool } from "@opencode/schema/tool"
 import { Clock, Deferred, Effect, Fiber, Option, Schema, Stream, Struct } from "effect"
 import { Agent } from "../../agent.js"
 import { Bus } from "../../bus.js"
-import { Config } from "../../config.js"
-import { ConfigEntryObserver } from "../../config/plugin/entry-observer.js"
+import { CodeModeTool } from "../../codemode/tool.js"
 import { Environment } from "../../environment/index.js"
 import { Flag } from "../../flag.js"
 import { Job } from "../../job.js"
@@ -328,9 +327,6 @@ export const Plugin = {
     const shellSelect = yield* ShellSelect.Service
     const compatibleShell = shellSelect.resolve({ priority: "compat" })
     const permission = yield* Permission.Service
-    const config = yield* Config.Service
-    // Internal plugins are not re-run on config changes, so reload the tool transform instead.
-    const loaded = yield* ConfigEntryObserver.observe(config, ctx.event, ctx.tool.reload())
     const flags = yield* Flag.Service
 
     const prepare = Effect.fn("ShellTool.prepare")(function* (
@@ -431,7 +427,7 @@ export const Plugin = {
         editor.add({
           name,
           // With full_codemode, shell is allowed in Code Mode and pinned so the catalog always lists it.
-          options: flags.resolve(loaded.entries).full_codemode.enabled
+          options: flags.current().full_codemode.enabled
             ? {
                 codemode: {
                   pinned: true,
@@ -452,7 +448,7 @@ export const Plugin = {
             let finalTimeout = timeout
             // Caimex: whether the command ran in the OS sandbox, reported with every result of this call.
             const useSandbox =
-              input.sandbox === true || (flags.resolve(loaded.entries).shell_sandbox.enabled && input.sandbox !== false)
+              input.sandbox === true || (flags.current().shell_sandbox.enabled && input.sandbox !== false)
             let sandboxed: boolean | undefined
             // Uninterruptible from spawning to blocking, so an interrupt cannot orphan a started command.
             return Effect.uninterruptibleMask((restore) =>
@@ -500,7 +496,12 @@ export const Plugin = {
                       environment: target.environment,
                       timeout,
                       shell: yield* compatibleShell,
-                      metadata: { sessionID: context.sessionID },
+                      // The call in the transcript that started the command, so clients can tell whose it is.
+                      metadata: {
+                        sessionID: context.sessionID,
+                        callID: (yield* CodeModeTool.Parent) ?? context.id,
+                        ...(background ? { background: true } : {}),
+                      },
                       sandbox: {
                         enabled: useSandbox,
                         workdir: ctx.location.directory,

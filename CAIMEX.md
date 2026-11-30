@@ -46,8 +46,18 @@ upstream merges stay easy.
   6 MiB (cut back to 4) instead of upstream's 25 (15), and the newest is never dropped. Every
   turn re-sends the whole history, so a session of screenshots passed the gateway's 10 MB limit.
 - `packages/core/src/plugin/provider/opencode.ts`: OpenCode Zen's free tier stays hidden
-  (no parked "public" key, every opencode model disabled without one). Its tests in
-  `test/plugin/provider-opencode.test.ts` assert that instead of upstream's behaviour.
+  (no parked "public" key, every opencode model disabled without one) unless the
+  opt-in-only flag `opencode_free_models` is on; then it behaves as upstream (public key,
+  only paid models disabled) and reloads when the flag changes. Its tests in
+  `test/plugin/provider-opencode.test.ts` assert both.
+- **`/opencode-free`** (`packages/tui/src/feature-plugins/system/opencode-free.tsx`) is how
+  that flag gets turned on: it warns that these aren't Caimex models, that requests go to
+  opencode.ai instead of the gateway, and that Caimex can't guarantee how the data is
+  retained, then writes `experimental.opencode_free_models` with `PATCH
+  /api/experimental/config`. For that the patch (`schema/src/config.ts`, `core/src/config.ts`)
+  takes an `opencode_free_models` field and only edits the fields it is sent. The flag is
+  in `ConfigFlag.optInOnly` (so no build or `OPENCODE_FLAGS=all` turns it on) and in
+  `ConfigFlag.ui` (so `/api/experimental/flag` reports it). Re-check all four after a merge.
 - Core's test environment: `script/test.ts` and `test/preload.test.ts` expect the
   `caimex` config folder.
 
