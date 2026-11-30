@@ -238,6 +238,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
             onSettings={openSettings}
             onLibrary={(tab) => setLibraryOpen(true, tab)}
             libraryOpen={libraryOpen()}
+            libraryTab={libraryTab()}
             onLeaveLibrary={() => setLibraryOpen(false)}
             onNewAgent={() => editAgent({})}
             onDelete={setDeleting}

@@ -1,4 +1,4 @@
-import { createMemo, createResource, createSignal, For, Show } from "solid-js"
+import { createMemo, createResource, createSignal, For, onCleanup, Show } from "solid-js"
 import type { Session, Theme } from "../api"
 import { folderName, matches, relativeTime, tidyPath } from "../format"
 import { Icon, type IconName } from "../icons"
@@ -24,6 +24,8 @@ export function Sidebar(props: {
   onSettings: (section?: Section) => void
   onLibrary: (tab?: LibraryTab) => void
   libraryOpen: boolean
+  // Which Library section is showing, so its own row can look selected.
+  libraryTab?: LibraryTab
   // A thread, a tab or New picked while the Library has the stage: give it back.
   onLeaveLibrary: () => void
   onNewAgent: () => void
@@ -31,6 +33,17 @@ export function Sidebar(props: {
   updateReady?: { version: string }
 }) {
   const ws = props.ws
+  const [automations, { refetch: recheckAutomations }] = createResource(() =>
+    ws.api()
+      .automations()
+      .catch(() => []),
+  )
+  const failing = () =>
+    (automations.latest ?? []).filter((job) => job.status !== "done" && job.lastOutcome === "failed").length
+  {
+    const timer = setInterval(() => void recheckAutomations(), 5 * 60_000)
+    onCleanup(() => clearInterval(timer))
+  }
   const [query, setQuery] = createSignal("")
   // Search is a row in the menu; the field appears under it when it is asked for.
   const [searching, setSearching] = createSignal(false)
@@ -391,7 +404,21 @@ export function Sidebar(props: {
       <nav class="sidebar-menu library-link" aria-label="Library">
         <button
           class="sidebar-menu-row"
-          classList={{ current: props.libraryOpen }}
+          classList={{ current: props.libraryOpen && props.libraryTab === "scheduled" }}
+          title="Prompts, commands and scripts that run on a schedule or an event"
+          onClick={() => props.onLibrary("scheduled")}
+        >
+          <Icon name="clock" size={16} />
+          <span>Automations</span>
+          <Show when={failing() > 0}>
+            <span class="sidebar-badge alert" title={`${failing()} failed last time`}>
+              {failing()}
+            </span>
+          </Show>
+        </button>
+        <button
+          class="sidebar-menu-row"
+          classList={{ current: props.libraryOpen && props.libraryTab !== "scheduled" }}
           title="Artifacts, projects, automations, connections, skills and memory"
           onClick={() => props.onLibrary()}
         >
