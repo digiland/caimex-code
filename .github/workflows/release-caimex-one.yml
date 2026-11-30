@@ -59,10 +59,11 @@ jobs:
             version="${GITHUB_REF_NAME#one-v}"
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          # The service inside the app reports the newest CLI release at or before this
-          # commit; the app warns about a service older than it needs, so it must not
-          # carry the app's own 0.x number.
-          cli=$(git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null || echo v2.4.1)
+          # The service inside the app reports the newest CLI release in the repo; the app
+          # warns about a service older than it needs, so it must not carry the app's own
+          # 0.x number. (Not `git describe`: One's branch need not contain the CLI tags.)
+          cli=$(git tag --list 'v[0-9]*' --sort=-v:refname | grep -v -- '-' | head -1)
+          cli=${cli:-v2.4.1}
           echo "cli=${cli#v}" >> "$GITHUB_OUTPUT"
           echo "Caimex One $version, service ${cli#v}"
 
