@@ -118,6 +118,8 @@ function Shell(props: { api: Api; reconnect: () => void }) {
   const [libraryOpen, setLibraryOpenSignal] = createSignal(false)
   const [updateReady, setUpdateReady] = createSignal<{ version: string }>()
   const [libraryTab, setLibraryTab] = createSignal<LibraryTab>("artifacts")
+  // The project the Library is on (its page, and the scope of its folder sections).
+  const [libraryProject, setLibraryProject] = createSignal<string>()
   // The agent an automation is being made for, when Automations was opened from its profile.
   const [automationAgent, setAutomationAgent] = createSignal<{ id: string; at: number }>()
   const [agentEdit, setAgentEdit] = createSignal<{ agent?: OwnAgent; base?: Agent }>()
@@ -136,7 +138,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
   // With no section named, the Library opens on what needs the person, if anything does.
   const setLibraryOpen = (open: boolean, tab?: LibraryTab) => {
     // Automations is a screen of its own: asking for "the Library" never lands there.
-    const last = libraryTab() === "scheduled" ? "artifacts" : libraryTab()
+    const last = libraryTab() === "scheduled" || (libraryTab() === "project" && !libraryProject()) ? "artifacts" : libraryTab()
     setLibraryTab(tab ?? (ws.waiting().size > 0 ? "approvals" : last))
     setAutomationAgent(undefined)
     setLibraryOpenSignal(open)
@@ -270,6 +272,12 @@ function Shell(props: { api: Api; reconnect: () => void }) {
                   ws.select(sessionID)
                 }}
                 onOpenMade={openFromBrowse}
+                project={libraryProject()}
+                onProject={(directory, open) => {
+                  setLibraryProject(directory)
+                  if (open) setLibraryTab("project")
+                }}
+                onAutomations={() => setLibraryOpen(true, "scheduled")}
                 onChanged={() => ws.refreshCatalog()}
                 onClose={() => setLibraryOpen(false)}
               />

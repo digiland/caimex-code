@@ -54,6 +54,8 @@ function jobInfo(session: Session | undefined): JobMeta | undefined {
 export function Approvals(props: {
   ws: Workspace
   onOpen: (sessionID: string) => void
+  // Only what's waiting in this folder's threads.
+  only?: string
 }) {
   const ws = props.ws
   const [busyID, setBusyID] = createSignal<string>()
@@ -113,7 +115,14 @@ export function Approvals(props: {
     },
   )
 
-  const list = () => (items.error ? [] : (items.latest ?? []))
+  const list = () => {
+    const all = items.error ? [] : (items.latest ?? [])
+    if (!props.only) return all
+    const here = new Set(
+      ws.sessions.list.filter((session) => session.location.directory === props.only).map((session) => session.id),
+    )
+    return all.filter((item) => here.has(item.sessionID))
+  }
   const home = () => ws.places()?.home
 
   function refresh() {

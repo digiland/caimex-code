@@ -4,12 +4,14 @@ import { Approvals } from "./approvals"
 import { Artifacts, Projects } from "./browse"
 import { Failed, Placeholder } from "./list-state"
 import { Connections } from "./connections"
-import { Scheduled } from "./scheduled"
-import type { Workspace } from "../workspace"
-import { matches, tidyPath } from "../format"
+import { describeTrigger, Scheduled } from "./scheduled"
+import { NEW, type Workspace } from "../workspace"
+import { local } from "../keys"
+import { folderName, matches, relativeTime, tidyPath } from "../format"
 import { Icon, type IconName } from "../icons"
 
 export type LibraryTab =
+  | "project"
   | "approvals"
   | "artifacts"
   | "projects"
@@ -48,7 +50,10 @@ const AUTOMATIONS = {
   icon: "clock" as IconName,
   about: "Prompts, shell commands and Code Mode scripts that run on a schedule or an MCP event.",
 }
-const ALL = [...SECTIONS.flatMap((section) => section.tabs), AUTOMATIONS]
+const PROJECT = { id: "project" as const, label: "Project", icon: "folder" as IconName, about: "" }
+const ALL = [...SECTIONS.flatMap((section) => section.tabs), AUTOMATIONS, PROJECT]
+// The sections a project scopes: what it made, what needs you there, its skills and memory.
+const SCOPED = new Set<LibraryTab>(["approvals", "artifacts", "skills", "memory"])
 
 export function Library(props: {
   api: Api
@@ -67,8 +72,24 @@ export function Library(props: {
   onOpenMade: (session: Session, path?: string) => void
   onChanged: () => void
   onClose: () => void
+  // The project the Library is looking at: its page ("project") and the scope of the
+  // sections that belong to a folder. Unset: all projects.
+  project?: string
+  onProject: (directory: string | undefined, open?: boolean) => void
+  onAutomations: () => void
 }) {
   const current = () => ALL.find((tab) => tab.id === props.tab) ?? ALL[0]
+  // Folders the threads work in, newest first: the choices for the project switch.
+  const folders = createMemo(() => {
+    const seen = new Map<string, number>()
+    for (const session of props.ws.sessions.list) {
+      if (props.ws.isSide(session.id)) continue
+      const at = seen.get(session.location.directory) ?? 0
+      if (session.time.updated > at) seen.set(session.location.directory, session.time.updated)
+    }
+    return [...seen.entries()].sort((a, b) => b[1] - a[1]).map(([directory]) => directory)
+  })
+  const scope = () => (SCOPED.has(props.tab) ? props.project : undefined)
   const waiting = () => props.ws.waiting().size
   return (
     <div class="library-page" data-ui="library">
@@ -97,7 +118,7 @@ export function Library(props: {
                   {(tab) => (
                     <button
                       class="library-nav-row"
-                      classList={{ current: props.tab === tab.id }}
+                      classList={{ current: props.tab === tab.id || (tab.id === "projects" && props.tab === "project") }}
                       aria-current={props.tab === tab.id ? "page" : undefined}
                       onClick={() => props.onTab(tab.id)}
                     >
@@ -116,25 +137,92 @@ export function Library(props: {
         </Show>
         <div class="library-content">
           <div class="library-content-inner" classList={{ wide: props.tab === "scheduled" }}>
-            <div class="library-heading">
-              <h1>{current().label}</h1>
-              <p>{current().about}</p>
-            </div>
+            <Show
+              when={props.tab === "project" && props.project}
+              fallback={
+                <div class="library-heading" classList={{ scoped: SCOPED.has(props.tab) }}>
+                  <div>
+                    <h1>{current().label}</h1>
+                    <p>{current().about}</p>
+                  </div>
+                  <Show when={SCOPED.has(props.tab)}>
+                    <label class="project-switch">
+                      <Icon name="folder" size={13} />
+                      <select
+                        aria-label="Project"
+                        value={props.project ?? ""}
+                        onChange={(event) => props.onProject(event.currentTarget.value || undefined)}
+                      >
+                        <option value="">All projects</option>
+                        <For each={folders().slice(0, 30)}>
+                          {(directory) => <option value={directory}>{folderName(directory)}</option>}
+                        </For>
+                      </select>
+                    </label>
+                  </Show>
+                </div>
+              }
+            >
+              {(directory) => (
+                <div class="library-heading project-page-head">
+                  <button class="link-button" onClick={() => props.onTab("projects")}>
+                    ← Projects
+                  </button>
+                  <h1>{folderName(directory())}</h1>
+                  <p class="mono">{tidyPath(directory(), props.home)}</p>
+                  <div class="project-page-actions">
+                    <button
+                      class="button primary"
+                      onClick={() => {
+                        props.ws.chooseProject(directory())
+                        props.ws.setTab("code")
+                        props.ws.select(NEW)
+                        props.onClose()
+                      }}
+                    >
+                      New thread here
+                    </button>
+                    <button class="button quiet" onClick={() => void window.caimex.reveal(directory())}>
+                      {local("Show in Finder")}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </Show>
             <Switch>
+              <Match when={props.tab === "project" && props.project}>
+                {(directory) => (
+                  <ProjectPage
+                    ws={props.ws}
+                    api={props.api}
+                    directory={directory()}
+                    home={props.home}
+                    onOpen={props.onOpen}
+                    onOpenMade={props.onOpenMade}
+                    onAutomations={props.onAutomations}
+                  />
+                )}
+              </Match>
               <Match when={props.tab === "approvals"}>
-                <Approvals ws={props.ws} onOpen={props.onOpen} />
+                <Approvals ws={props.ws} onOpen={props.onOpen} only={scope()} />
               </Match>
               <Match when={props.tab === "artifacts"}>
-                <Artifacts ws={props.ws} api={props.api} onOpen={props.onOpenMade} />
+                <Artifacts
+                  ws={props.ws}
+                  api={props.api}
+                  onOpen={props.onOpenMade}
+                  only={scope()}
+                  onProject={(directory) => props.onProject(directory, true)}
+                />
               </Match>
               <Match when={props.tab === "projects"}>
-                <Projects ws={props.ws} onOpen={props.onOpenMade} />
+                <Projects ws={props.ws} onOpen={props.onOpenMade} onProject={(directory) => props.onProject(directory, true)} />
               </Match>
               <Match when={props.tab === "skills"}>
-                <Skills api={props.api} directory={props.directory} home={props.home} />
+                <Skills api={props.api} directory={scope() ?? props.directory} home={props.home} />
               </Match>
               <Match when={props.tab === "memory"}>
-                <Memory directory={props.directory} home={props.home} />
+                <Memory directory={scope() ?? props.directory} home={props.home} />
               </Match>
               <Match when={props.tab === "scheduled"}>
                 <Scheduled ws={props.ws} onOpen={props.onOpen} agent={props.agent} />
@@ -146,6 +234,107 @@ export function Library(props: {
           </div>
         </div>
       </div>
+    </div>
+  )
+}
+
+// One project, everything in it: its threads, what they made, the automations that work
+// there, its folder memory and its skills. Reached from Projects, or from a project's
+// heading in Artifacts.
+function ProjectPage(props: {
+  ws: Workspace
+  api: Api
+  directory: string
+  home?: string
+  onOpen: (sessionID: string) => void
+  onOpenMade: (session: Session, path?: string) => void
+  onAutomations: () => void
+}) {
+  const threads = createMemo(() =>
+    props.ws.sessions.list
+      .filter((session) => session.location.directory === props.directory && !props.ws.isSide(session.id))
+      .sort((a, b) => b.time.updated - a.time.updated),
+  )
+  const [jobs] = createResource(
+    () => props.directory,
+    () =>
+      props.ws
+        .api()
+        .automations()
+        .catch(() => []),
+  )
+  const here = () => {
+    const ids = new Set(threads().map((session) => session.id))
+    return (jobs.latest ?? []).filter(
+      (job) => job.directory === props.directory || (job.sessionID !== undefined && ids.has(job.sessionID)),
+    )
+  }
+  const [showAll, setShowAll] = createSignal(false)
+  return (
+    <div class="project-page">
+      <section class="project-section">
+        <h2>
+          Threads <span class="count">{threads().length}</span>
+        </h2>
+        <Show when={threads().length} fallback={<p class="empty small">No threads here yet.</p>}>
+          <div class="project-threads">
+            <For each={showAll() ? threads() : threads().slice(0, 8)}>
+              {(session) => (
+                <button class="project-thread" onClick={() => props.onOpen(session.id)}>
+                  <Icon name={props.ws.kind(session) === "code" ? "code" : "chat"} size={14} />
+                  <span class="truncate">{props.ws.threadTitle(session.id)}</span>
+                  <span class="project-thread-time">{relativeTime(session.time.updated)}</span>
+                </button>
+              )}
+            </For>
+          </div>
+          <Show when={threads().length > 8}>
+            <button class="link-button" onClick={() => setShowAll(!showAll())}>
+              {showAll() ? "Fewer" : `All ${threads().length} threads`}
+            </button>
+          </Show>
+        </Show>
+      </section>
+
+      <section class="project-section">
+        <h2>Made here</h2>
+        <Artifacts ws={props.ws} api={props.api} onOpen={props.onOpenMade} only={props.directory} />
+      </section>
+
+      <section class="project-section">
+        <h2>
+          Automations <span class="count">{here().length}</span>
+          <span class="spacer" />
+          <button class="link-button" onClick={props.onAutomations}>
+            Open Automations
+          </button>
+        </h2>
+        <Show when={here().length} fallback={<p class="empty small">Nothing runs here on its own.</p>}>
+          <div class="project-threads">
+            <For each={here()}>
+              {(job) => (
+                <button class="project-thread" onClick={props.onAutomations}>
+                  <Icon name="clock" size={14} />
+                  <span class="truncate">{job.name}</span>
+                  <span class="project-thread-time">
+                    {job.lastOutcome === "failed" ? "failed" : job.status === "active" ? describeTrigger(job.trigger) : job.status}
+                  </span>
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
+      </section>
+
+      <section class="project-section">
+        <h2>Memory</h2>
+        <Memory directory={props.directory} home={props.home} />
+      </section>
+
+      <section class="project-section">
+        <h2>Skills</h2>
+        <Skills api={props.api} directory={props.directory} home={props.home} />
+      </section>
     </div>
   )
 }
@@ -339,6 +528,12 @@ function Memory(props: { directory: string | undefined; home?: string }) {
   )
 }
 
+// A note's box as tall as its text, so a long note shows whole.
+const fit = (element: HTMLTextAreaElement) => {
+  element.style.height = "auto"
+  element.style.height = `${element.scrollHeight + 2}px`
+}
+
 function MemoryStore(props: {
   label: string
   hint: string
@@ -371,6 +566,8 @@ function MemoryStore(props: {
             <textarea
               class="field memory-text"
               rows={1}
+              ref={(element) => queueMicrotask(() => fit(element))}
+              onInput={(event) => fit(event.currentTarget)}
               value={entry}
               onChange={(event) => replace(index(), event.currentTarget.value)}
               onKeyDown={(event) => {

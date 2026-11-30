@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createResource, createSignal, For, Match, on, onCleanup, Show, Switch } from "solid-js"
 import { automationThread, type AutomationInfo, type AutomationRequest, type Session } from "../api"
 import { isOwnAgent } from "../avatars"
-import { ago, tidyPath } from "../format"
+import { ago, folderName, tidyPath } from "../format"
 import { Icon } from "../icons"
 import { pickableRoles, roleLabel } from "../threads"
 import type { Workspace } from "../workspace"
@@ -451,7 +451,7 @@ export function Scheduled(props: {
   const subline = (job: AutomationInfo) => {
     const who = agentOf(job)
     const doer = who ? roleLabel(who) : job.action.type === "shell" ? "Shell command" : "Code Mode script"
-    return `${describeTrigger(job.trigger)} · ${doer}`
+    return `${describeTrigger(job.trigger)} · ${doer} · ${folderName(job.directory)}`
   }
   // The one thing worth seeing at a glance, OpenCode-style: trouble, listening, or when next.
   const badge = (job: AutomationInfo): { tone: "danger" | "live" | "muted"; text: string } | undefined => {
