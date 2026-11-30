@@ -111,6 +111,9 @@ const config: Configuration = {
     allowToChangeInstallationDirectory: true,
     shortcutName: "Caimex One",
     uninstallDisplayName: "Caimex One",
+    // electron-builder's own template trips NSIS warning 6010 (an install-progress
+    // function this layout never calls), and warnings fail the build by default.
+    warningsAsErrors: false,
   },
   linux: {
     icon: "resources/icon.png",
