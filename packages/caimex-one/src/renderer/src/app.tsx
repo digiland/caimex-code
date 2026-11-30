@@ -135,7 +135,9 @@ function Shell(props: { api: Api; reconnect: () => void }) {
   }
   // With no section named, the Library opens on what needs the person, if anything does.
   const setLibraryOpen = (open: boolean, tab?: LibraryTab) => {
-    setLibraryTab(tab ?? (ws.waiting().size > 0 ? "approvals" : libraryTab()))
+    // Automations is a screen of its own: asking for "the Library" never lands there.
+    const last = libraryTab() === "scheduled" ? "artifacts" : libraryTab()
+    setLibraryTab(tab ?? (ws.waiting().size > 0 ? "approvals" : last))
     setAutomationAgent(undefined)
     setLibraryOpenSignal(open)
   }
@@ -310,6 +312,7 @@ function Shell(props: { api: Api; reconnect: () => void }) {
                       onEditImage={(path) => void openStudio(path)}
                       sidebarOpen={sidebarOpen()}
                       onToggleSidebar={() => setSidebarOpen(true)}
+                      onAutomations={() => setLibraryOpen(true, "scheduled")}
                     />
                   )}
                 </Show>

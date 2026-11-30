@@ -7,6 +7,19 @@ export function relativeTime(ms: number, now = Date.now()) {
   return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" })
 }
 
+// The same, for a sentence: "just now", "5 min ago", "3 h ago", "2 days ago", "14 Nov".
+export function ago(ms: number, now = Date.now()) {
+  const seconds = Math.max(0, (now - ms) / 1000)
+  if (seconds < 60) return "just now"
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)} h ago`
+  if (seconds < 7 * 86400) {
+    const days = Math.floor(seconds / 86400)
+    return days === 1 ? "yesterday" : `${days} days ago`
+  }
+  return `on ${new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
+}
+
 export function folderName(directory: string) {
   return directory.split("/").filter(Boolean).at(-1) ?? directory
 }

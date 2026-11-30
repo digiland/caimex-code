@@ -1,7 +1,7 @@
-import { createEffect, createMemo, createResource, createSignal, For, Match, on, Show, Switch } from "solid-js"
+import { createEffect, createMemo, createResource, createSignal, For, Match, on, onCleanup, Show, Switch } from "solid-js"
 import { automationThread, type AutomationInfo, type AutomationRequest, type Session } from "../api"
 import { isOwnAgent } from "../avatars"
-import { relativeTime, tidyPath } from "../format"
+import { ago, tidyPath } from "../format"
 import { Icon } from "../icons"
 import { pickableRoles, roleLabel } from "../threads"
 import type { Workspace } from "../workspace"
@@ -246,6 +246,15 @@ export function Scheduled(props: {
     () => enabled() === true,
     async (on) => (on ? api().automations() : []),
   )
+  {
+    const again = () => void refetch()
+    const timer = setInterval(again, 30_000)
+    window.addEventListener("focus", again)
+    onCleanup(() => {
+      clearInterval(timer)
+      window.removeEventListener("focus", again)
+    })
+  }
   const [draft, setDraft] = createSignal<Draft>()
   const [busy, setBusy] = createSignal(false)
   const [error, setError] = createSignal<string>()
@@ -437,7 +446,7 @@ export function Scheduled(props: {
   const badge = (job: AutomationInfo): { tone: "danger" | "live" | "muted"; text: string } | undefined => {
     if (job.lastOutcome === "failed") return { tone: "danger", text: "Failed" }
     if (job.status === "done") return job.lastOutcome === "expired" ? { tone: "muted", text: "Ended" } : undefined
-    if (job.status !== "active") return
+    if (job.status === "paused") return { tone: "muted", text: "Paused" }
     if (job.trigger.type === "event") return { tone: "live", text: "Live" }
     if (job.nextDueAt) return { tone: "muted", text: soon(job.nextDueAt) }
   }
@@ -508,7 +517,7 @@ export function Scheduled(props: {
     }
     return (
       <article class="auto-inspector">
-        <header class="auto-inspector-head">
+        <header class="auto-inspector-head" data-layout="stacked">
           <div class="auto-inspector-title">
             <Show when={agentOf(job())}>{(who) => <Avatar id={who()} size={28} />}</Show>
             <div>
@@ -543,6 +552,7 @@ export function Scheduled(props: {
                 </button>
               )}
             </Show>
+            <span class="spacer" />
             <button class="button quiet auto-delete" onClick={() => confirmDelete(job())}>
               Delete
             </button>
@@ -586,7 +596,7 @@ export function Scheduled(props: {
             <Show when={job().lastRunAt} fallback={<span class="auto-muted">Not run yet</span>}>
               {(at) => (
                 <span classList={{ "schedule-failed": job().lastOutcome === "failed" }}>
-                  {outcome()} {relativeTime(at())}
+                  {outcome()} {ago(at())}
                   <span class="auto-muted">
                     {" "}
                     · {job().runCount} {job().runCount === 1 ? "run" : "runs"} in all
@@ -610,8 +620,8 @@ export function Scheduled(props: {
         <dl class="auto-facts auto-facts-small">
           <dt>Folder</dt>
           <dd class="mono">{tidyPath(job().directory, ws.places()?.home)}</dd>
-          <dt>Made</dt>
-          <dd>{relativeTime(job().time.created)}</dd>
+          <dt>Created</dt>
+          <dd>{ago(job().time.created)}</dd>
         </dl>
       </article>
     )

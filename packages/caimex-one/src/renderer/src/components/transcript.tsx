@@ -260,6 +260,7 @@ export function Transcript(props: {
                     onRate={rate}
                     journal={journal.latest ?? []}
                     workRoot={props.workRoot}
+                    onRetry={key === lastKey() && !props.busy ? props.onRetry : undefined}
                   />
                 </Match>
               </Switch>
@@ -431,6 +432,8 @@ function Reply(props: {
   journal: LearnedEntry[]
   // Where learned skills live (<work>/.skills), to take one back.
   workRoot?: string
+  // Only on the thread's last reply, once it has stopped.
+  onRetry?: () => void
 }) {
   const keys = createMemo(() => props.block.segments.map((segment) => segment.key))
   const tools = () =>
@@ -608,7 +611,16 @@ function Reply(props: {
         </Show>
       </Show>
       <Show when={failure()}>
-        <div class="problem">{failure()}</div>
+        <div class="problem">
+          <span>{failure()}</span>
+          <Show when={props.onRetry}>
+            {(retry) => (
+              <button class="link" onClick={() => retry()()}>
+                Try again
+              </button>
+            )}
+          </Show>
+        </div>
       </Show>
       <Show when={!props.live && !failure() && (stopped() || empty())}>
         <div class="note left">{empty() ? "Stopped before it answered" : "Stopped"}</div>

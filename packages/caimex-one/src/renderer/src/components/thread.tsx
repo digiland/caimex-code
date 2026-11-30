@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js"
+import { createEffect, createResource, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js"
 import type { Session } from "../api"
 import { folderName, tidyPath } from "../format"
 import { Icon } from "../icons"
@@ -10,6 +10,7 @@ import { GoalBar } from "./goal-bar"
 import { AccessPicker, CodeModePicker, ModelPicker } from "./pickers"
 import { PermissionCard, QuestionCard } from "./requests"
 import { Transcript } from "./transcript"
+import { describeTrigger } from "./scheduled"
 import { TurnRail } from "./turns"
 import { VoiceBar } from "./voice"
 import { isAssistant, isUser } from "../api"
@@ -18,6 +19,8 @@ import { continuationRound } from "../goals"
 import { keys, local } from "../keys"
 
 export function Thread(props: {
+  // Opens the Automations screen (an automation's thread links back to it).
+  onAutomations?: () => void
   ws: Workspace
   session: Session
   panelOpen: boolean
@@ -295,6 +298,9 @@ export function Thread(props: {
                 onShowChanges={props.onShowChanges}
                 onPreview={props.onPreview}
               />
+              <Show when={conversation()!.messages.length === 0 && !busy()}>
+                <QuietThread ws={ws} sessionID={id()} onAutomations={props.onAutomations} />
+              </Show>
             </Match>
           </Switch>
         </div>
@@ -426,6 +432,47 @@ export function Thread(props: {
           />
         </div>
       </div>
+    </div>
+  )
+}
+
+// A thread with nothing in it yet. If automations post here, say which and when, so a
+// scheduled job's thread doesn't look broken before its first run.
+function QuietThread(props: { ws: Workspace; sessionID: string; onAutomations?: () => void }) {
+  const [jobs] = createResource(
+    () => props.sessionID,
+    (id) =>
+      props.ws
+        .api()
+        .automations(id)
+        .catch(() => []),
+  )
+  const live = () => (jobs.latest ?? []).filter((job) => job.status !== "done")
+  return (
+    <div class="quiet-thread">
+      <Show when={live().length} fallback={<p>Nothing here yet. Write below to start.</p>}>
+        <p>
+          {live().length === 1 ? "An automation posts here" : `${live().length} automations post here`}. Nothing has
+          arrived yet.
+        </p>
+        <ul>
+          <For each={live()}>
+            {(job) => (
+              <li>
+                <strong>{job.name}</strong> · {describeTrigger(job.trigger)}
+                {job.status === "paused" ? " · paused" : ""}
+              </li>
+            )}
+          </For>
+        </ul>
+        <Show when={props.onAutomations}>
+          {(open) => (
+            <button class="button quiet" onClick={() => open()()}>
+              Open Automations
+            </button>
+          )}
+        </Show>
+      </Show>
     </div>
   )
 }

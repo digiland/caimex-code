@@ -78,7 +78,9 @@ export function Library(props: {
             <Icon name="sidebar" />
           </button>
         </Show>
-        <span class="thread-title library-crumb">{props.tab === "scheduled" ? "Automations" : "Library"}</span>
+        <Show when={props.tab !== "scheduled"}>
+          <span class="thread-title library-crumb">Library</span>
+        </Show>
         <span class="spacer" />
         <button class="ghost nodrag" title="Close (Esc)" onClick={props.onClose}>
           <Icon name="close" size={14} />

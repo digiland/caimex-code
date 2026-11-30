@@ -164,17 +164,28 @@ export function AgentList(props: { ws: Workspace; onNew: () => void; extra?: JSX
   return (
     <>
       <div class="sidebar-head">
-        <button class="new-thread" onClick={props.onNew}>
-          <Icon name="plus" size={15} />
-          New agent
-        </button>
+        <nav class="sidebar-menu" aria-label="Agents">
+          <button class="sidebar-menu-row new-row" onClick={props.onNew}>
+            <Icon name="plus" size={16} />
+            <span>New agent</span>
+          </button>
+          {props.extra}
+        </nav>
         <label class="search">
           <Icon name="search" size={14} />
-          <input placeholder="Find an agent" value={query()} onInput={(event) => setQuery(event.currentTarget.value)} />
+          <input
+            placeholder="Find an agent"
+            value={query()}
+            onInput={(event) => setQuery(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.stopPropagation()
+                setQuery("")
+                event.currentTarget.blur()
+              }
+            }}
+          />
         </label>
-        <Show when={props.extra}>
-          <nav class="sidebar-menu">{props.extra}</nav>
-        </Show>
       </div>
       <nav class="threads" data-ui="thread-list">
         <Show when={customRows().length > 0}>

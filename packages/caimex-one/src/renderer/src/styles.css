@@ -6913,3 +6913,49 @@ button.turn-stats[aria-expanded="true"] {
   flex-wrap: wrap;
   gap: 6px;
 }
+
+/* Dark: --raised is nearly the track's tone, so the selected tab lifts with a lighter
+   fill and a soft shadow instead. */
+@media (prefers-color-scheme: dark) {
+  .tabs button[aria-selected="true"] {
+    background: color-mix(in srgb, var(--text) 14%, var(--raised));
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.07);
+  }
+}
+
+/* The detail's actions always sit on their own row under the title, in one order. */
+.auto-inspector-head[data-layout="stacked"] {
+  flex-direction: column;
+  align-items: stretch;
+}
+.auto-inspector-head[data-layout="stacked"] .auto-inspector-actions {
+  width: 100%;
+  margin-left: -10px;
+}
+
+.quiet-thread {
+  margin: 48px auto 0;
+  max-width: 440px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13.5px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.quiet-thread p {
+  margin: 0;
+}
+.quiet-thread ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--text);
+}
+.problem .link {
+  margin-left: 8px;
+}

@@ -46,7 +46,6 @@ export function Sidebar(props: {
   }
   const [query, setQuery] = createSignal("")
   // Search is a row in the menu; the field appears under it when it is asked for.
-  const [searching, setSearching] = createSignal(false)
   let searchInput: HTMLInputElement | undefined
   const [renaming, setRenaming] = createSignal<string>()
   const [showArchived, setShowArchived] = createSignal(false)
@@ -247,30 +246,16 @@ export function Sidebar(props: {
             <nav class="sidebar-menu" aria-label="Chat">
               <button
                 class="sidebar-menu-row new-row"
-                classList={{ current: ws.selected() === NEW && !props.libraryOpen }}
+                classList={{ current: ws.selected() === NEW && !props.libraryOpen && !query() }}
                 onClick={() => ws.select(NEW)}
               >
                 <Icon name="plus" size={16} />
                 <span>{ws.tab() === "code" ? "New code thread" : "New chat"}</span>
                 <kbd>{keys("⌘N")}</kbd>
               </button>
-              <button
-                class="sidebar-menu-row"
-                classList={{ on: searching() }}
-                onClick={() => {
-                  const next = !searching()
-                  setSearching(next)
-                  if (next) queueMicrotask(() => searchInput?.focus())
-                  else setQuery("")
-                }}
-              >
-                <Icon name="search" size={16} />
-                <span>Search</span>
-              </button>
               {automationsRow()}
             </nav>
-            <Show when={searching()}>
-              <label class="search">
+            <label class="search">
                 <Icon name="search" size={14} />
                 <input
                   ref={searchInput}
@@ -279,13 +264,13 @@ export function Sidebar(props: {
                   onInput={(event) => setQuery(event.currentTarget.value)}
                   onKeyDown={(event) => {
                     if (event.key === "Escape") {
+                      event.stopPropagation()
                       setQuery("")
-                      setSearching(false)
+                      event.currentTarget.blur()
                     }
                   }}
                 />
               </label>
-            </Show>
           </div>
 
           <nav class="threads" data-ui="thread-list">
