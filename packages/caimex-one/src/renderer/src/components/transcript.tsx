@@ -789,6 +789,49 @@ const TIER_WORDS: Record<Tier, [string, string]> = {
   think: ["thought", "thoughts"],
 }
 
+// A step's name as a person would say it, in sentence case like the rest of the
+// transcript ("Thought", "Read", "Ran command"), not the tool's own id.
+const TOOL_LABEL: Record<string, string> = {
+  read: "Read",
+  write: "Wrote",
+  edit: "Edited",
+  multiedit: "Edited",
+  apply_patch: "Edited",
+  patch: "Edited",
+  bash: "Ran command",
+  shell: "Ran command",
+  grep: "Searched files",
+  glob: "Found files",
+  list: "Listed folder",
+  ls: "Listed folder",
+  webfetch: "Opened page",
+  web_fetch: "Opened page",
+  websearch: "Searched the web",
+  web_search: "Searched the web",
+  http_request: "Called an API",
+  question: "Asked you",
+  skill: "Used skill",
+  save_skill: "Saved skill",
+  todowrite: "Updated plan",
+  todoread: "Checked plan",
+  task: "Handed off",
+  memory: "Remembered",
+  ask_secret: "Asked for a secret",
+  notify: "Sent notification",
+  show_visual: "Showed a visual",
+  execute: "Ran a script",
+  generate_image: "Made a picture",
+  generate_video: "Made a video",
+  lsp: "Checked code",
+}
+export function toolLabel(name: string) {
+  const known = TOOL_LABEL[name] ?? TOOL_LABEL[name.split(/[._]/).at(-1) ?? ""]
+  if (known) return known
+  // An MCP tool ("github_create_issue") reads as its own words.
+  const words = name.replace(/[_.-]+/g, " ").trim()
+  return words ? words[0].toUpperCase() + words.slice(1) : name
+}
+
 // What a step did, in as few words as its input allows.
 function summaryOf(part: ToolPart, home?: string, base?: string) {
   const input = part.state.input ?? {}
@@ -1069,7 +1112,9 @@ function PlainToolLine(props: { part: ToolPart; home?: string; base?: string }) 
           class={`dot ${tierOf(props.part.name)}`}
           classList={{ running: status() === "running" || status() === "pending" }}
         />
-        <span class="line-name">{props.part.name}</span>
+        <span class="line-name" title={props.part.name}>
+          {toolLabel(props.part.name)}
+        </span>
         <span class="line-what">{summaryOf(props.part, props.home, props.base)}</span>
         <Show when={made() && preview}>
           <span

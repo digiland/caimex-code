@@ -389,8 +389,14 @@ pre {
 .dot.write {
   background: var(--write);
 }
+/* Commands get a colour of their own: red is only ever "this failed". */
 .dot.run {
-  background: var(--run);
+  background: #a78bfa;
+}
+@media (prefers-color-scheme: light) {
+  .dot.run {
+    background: #7c3aed;
+  }
 }
 .dot.net {
   background: var(--net);
@@ -1005,10 +1011,10 @@ textarea::placeholder,
   display: flex;
   flex-direction: column;
 }
+/* An opened group is indented under its summary; no rule down its edge. */
 .work-summary + .work-lines {
-  margin: 2px 0 0 5px;
-  padding-left: 12px;
-  border-left: 0.5px solid var(--line-strong);
+  margin: 2px 0 0 0;
+  padding-left: 18px;
 }
 .line {
   display: flex;
@@ -6958,4 +6964,15 @@ button.turn-stats[aria-expanded="true"] {
 }
 .problem .link {
   margin-left: 8px;
+}
+
+/* Chips never cut a word in half: with little room, access keeps only its shield and
+   the model its name, truncated at the end. */
+@container composer (max-width: 600px) {
+  .composer-bar [data-picker="access"] .truncate {
+    display: none;
+  }
+  .composer-bar [data-picker="model"] {
+    max-width: 200px;
+  }
 }
