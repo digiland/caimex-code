@@ -1,12 +1,13 @@
 # Installing Caimex One
 
-Caimex One is the Caimex desktop app for chat, code and your own agents. It runs the
-work on your Mac and uses your Caimex account for models, web search and voice.
+Caimex One (beta) is the Caimex desktop app for chat, code and your own agents. It runs the
+work on your computer and uses your Caimex account for models, web search and voice.
+The steps below are for a Mac; Windows has [its own section](#windows).
 
 ## What you need
 
 - A Mac with Apple silicon (M1 or later) or an Intel processor, on macOS 12 Monterey or
-  later.
+  later, or a PC with Windows 10 or 11 (64-bit).
 - A Caimex account. You can sign in or create one from the app.
 
 Nothing else: the Caimex service that does the work comes inside the app.
@@ -28,6 +29,23 @@ Nothing else: the Caimex service that does the work comes inside the app.
 If macOS says Caimex One "can't be opened" or "can't be checked for malicious
 software", open **System Settings → Privacy & Security**, scroll to the message about
 Caimex One and click **Open Anyway**, then confirm. You only need to do this once.
+
+## Windows
+
+Caimex One for Windows is a beta for Windows 10 and 11 (64-bit, x64).
+
+1. Download `caimex-one-win-x64.exe` from the Caimex website or
+   [the release page](https://github.com/digiland/caimex-code/releases/tag/one-latest).
+2. Run it. The installer sets Caimex One up for your user only (no administrator
+   prompt) and lets you choose the folder.
+3. The beta isn't signed yet, so Windows SmartScreen may say it "protected your PC".
+   Click **More info**, then **Run anyway**. You only need to do this once.
+4. Open Caimex One from the Start menu and sign in.
+
+Two things work only on a Mac for now: dictating into other apps (dictation inside
+Caimex One works everywhere), and keeping task secrets in the system keychain (on
+Windows they're kept in a file only your user can read). To uninstall, use
+Settings → Apps → Installed apps → Caimex One → Uninstall.
 
 ## First steps
 

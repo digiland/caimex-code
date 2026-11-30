@@ -1,5 +1,6 @@
-# Builds Caimex One for Macs (Apple silicon and Intel), signs and notarizes it when the
-# repo has the Apple settings, and publishes it to a GitHub Release in this repo.
+# Builds Caimex One for Macs (Apple silicon and Intel, signed and notarized when the repo
+# has the Apple settings) and Windows (x64, unsigned), and publishes it to a GitHub
+# Release in this repo. Releases are titled as betas.
 #
 # Every release goes out twice:
 #   one-vX.Y.Z   the versioned release, kept for history
@@ -130,25 +131,113 @@ jobs:
           SIGNED: ${{ secrets.APPLE_CERTIFICATE != '' }}
         run: |
           files=(*.dmg *.zip *.blockmap latest-mac.yml)
-          signed="signed and notarized"
-          [ "$SIGNED" != "true" ] && signed="unsigned: macOS asks you to allow it under System Settings → Privacy & Security the first time"
-          notes="Caimex One $VERSION for Macs ($signed).
+          mac="Macs: download caimex-one-mac-arm64.dmg for Apple silicon (M1 or later) or caimex-one-mac-x64.dmg for Intel, open it and drag Caimex One into Applications."
+          if [ "$SIGNED" != "true" ]; then
+            mac="$mac It is unsigned: the first time, open System Settings → Privacy & Security and click Open Anyway. It can't update itself until it is signed."
+          fi
+          notes="Caimex One $VERSION, a beta.
 
-          Download caimex-one-mac-arm64.dmg for Apple silicon (M1 or later) or caimex-one-mac-x64.dmg for Intel, open it and drag Caimex One into Applications. Install guide: https://github.com/digiland/caimex-code/blob/caimex-one/packages/caimex-one/INSTALL.md"
+          $mac
+
+          Windows 10 and 11: download caimex-one-win-x64.exe and run it. It is unsigned, so SmartScreen warns the first time: click More info → Run anyway.
+
+          Install guide: https://github.com/digiland/caimex-code/blob/caimex-one/packages/caimex-one/INSTALL.md"
 
           # The versioned release.
           if ! gh release view "one-v$VERSION" >/dev/null 2>&1; then
-            gh release create "one-v$VERSION" --target "$GITHUB_SHA" --title "Caimex One $VERSION" \
+            gh release create "one-v$VERSION" --target "$GITHUB_SHA" --title "Caimex One $VERSION (beta)" \
               --notes "$notes" --latest=false
+          else
+            gh release edit "one-v$VERSION" --title "Caimex One $VERSION (beta)" --notes "$notes" --latest=false
           fi
           gh release upload "one-v$VERSION" "${files[@]}" --clobber
 
           # The feed and download link. A prerelease is never the repo's latest release,
           # so Caimex Code's updater can't land on it.
           if ! gh release view one-latest >/dev/null 2>&1; then
-            gh release create one-latest --target "$GITHUB_SHA" --title "Caimex One (latest)" \
+            gh release create one-latest --target "$GITHUB_SHA" --title "Caimex One (latest beta)" \
               --notes "$notes" --prerelease --latest=false
           else
-            gh release edit one-latest --notes "$notes" --prerelease --latest=false
+            gh release edit one-latest --title "Caimex One (latest beta)" --notes "$notes" --prerelease --latest=false
           fi
+          gh release upload one-latest "${files[@]}" --clobber
+
+  # Windows (x64), unsigned for now: SmartScreen warns on first run. It runs after the Mac
+  # job, which creates the releases, and only adds its own files (caimex-one-win-x64.*
+  # and latest.yml, the Windows update feed), so a Windows failure never holds up the Mac
+  # release.
+  windows:
+    needs: mac
+    if: ${{ always() && (needs.mac.result == 'success' || inputs.dry_run) }}
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Resolve versions
+        id: version
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            version="${{ inputs.version }}"
+          else
+            version="${GITHUB_REF_NAME#one-v}"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          cli=$(git tag --list 'v[0-9]*' --sort=-v:refname | grep -v -- '-' | head -1)
+          cli=${cli:-v2.4.1}
+          echo "cli=${cli#v}" >> "$GITHUB_OUTPUT"
+
+      - run: bun install
+
+      - name: Build the service for Windows
+        working-directory: packages/cli
+        env:
+          OPENCODE_VERSION: ${{ steps.version.outputs.cli }}
+          OPENCODE_CHANNEL: latest
+          OPENCODE_TARGET: windows-x64
+        run: bun run script/build.ts --outdir=dist-win-x64
+
+      - name: Stage and build the app
+        working-directory: packages/caimex-one
+        run: |
+          npm pkg set version="${{ steps.version.outputs.version }}"
+          bun run stage --os=win
+          bun run build
+
+      - name: Package
+        working-directory: packages/caimex-one
+        timeout-minutes: 60
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npx electron-builder --win --x64 --config electron-builder.config.ts --publish never
+
+      - name: Keep the build (dry run)
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: caimex-one-win-${{ steps.version.outputs.version }}
+          path: |
+            packages/caimex-one/dist/*.exe
+            packages/caimex-one/dist/*.zip
+            packages/caimex-one/dist/latest.yml
+          if-no-files-found: error
+
+      - name: Publish
+        if: ${{ !inputs.dry_run }}
+        working-directory: packages/caimex-one/dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          files=(caimex-one-win-x64.exe caimex-one-win-x64.exe.blockmap caimex-one-win-x64.zip latest.yml)
+          ls -la "${files[@]}"
+          gh release upload "one-v$VERSION" "${files[@]}" --clobber
           gh release upload one-latest "${files[@]}" --clobber
