@@ -111,7 +111,7 @@ export function agentRows(ws: Workspace): AgentRow[] {
 }
 
 // The list down the side, in place of the thread list.
-export function AgentList(props: { ws: Workspace; onNew: () => void }) {
+export function AgentList(props: { ws: Workspace; onNew: () => void; extra?: JSX.Element }) {
   const ws = props.ws
   const [query, setQuery] = createSignal("")
   const rows = createMemo(() =>
@@ -172,6 +172,9 @@ export function AgentList(props: { ws: Workspace; onNew: () => void }) {
           <Icon name="search" size={14} />
           <input placeholder="Find an agent" value={query()} onInput={(event) => setQuery(event.currentTarget.value)} />
         </label>
+        <Show when={props.extra}>
+          <nav class="sidebar-menu">{props.extra}</nav>
+        </Show>
       </div>
       <nav class="threads" data-ui="thread-list">
         <Show when={customRows().length > 0}>

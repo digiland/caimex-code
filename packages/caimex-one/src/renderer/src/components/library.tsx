@@ -29,12 +29,6 @@ const SECTIONS: { title: string; tabs: { id: LibraryTab; label: string; icon: Ic
       { id: "approvals", label: "Needs you", icon: "shield", about: "Questions and permission requests from your threads." },
       { id: "artifacts", label: "Artifacts", icon: "copy", about: "Reports, images, designs and files your threads made." },
       { id: "projects", label: "Projects", icon: "folder", about: "Every folder a thread has worked in." },
-      {
-        id: "scheduled",
-        label: "Automations",
-        icon: "clock",
-        about: "Prompts, shell commands and Code Mode scripts that run on a schedule or an MCP event.",
-      },
     ],
   },
   {
@@ -46,7 +40,15 @@ const SECTIONS: { title: string; tabs: { id: LibraryTab; label: string; icon: Ic
     ],
   },
 ]
-const ALL = SECTIONS.flatMap((section) => section.tabs)
+// Automations has a sidebar row of its own and opens on its own screen (no Library
+// menu beside it); it shares this page's frame only to reuse its plumbing.
+const AUTOMATIONS = {
+  id: "scheduled" as const,
+  label: "Automations",
+  icon: "clock" as IconName,
+  about: "Prompts, shell commands and Code Mode scripts that run on a schedule or an MCP event.",
+}
+const ALL = [...SECTIONS.flatMap((section) => section.tabs), AUTOMATIONS]
 
 export function Library(props: {
   api: Api
@@ -76,13 +78,14 @@ export function Library(props: {
             <Icon name="sidebar" />
           </button>
         </Show>
-        <span class="thread-title library-crumb">Library</span>
+        <span class="thread-title library-crumb">{props.tab === "scheduled" ? "Automations" : "Library"}</span>
         <span class="spacer" />
         <button class="ghost nodrag" title="Close (Esc)" onClick={props.onClose}>
           <Icon name="close" size={14} />
         </button>
       </header>
       <div class="library-layout">
+        <Show when={props.tab !== "scheduled"}>
         <nav class="library-nav" aria-label="Library">
           <For each={SECTIONS}>
             {(section) => (
@@ -108,6 +111,7 @@ export function Library(props: {
             )}
           </For>
         </nav>
+        </Show>
         <div class="library-content">
           <div class="library-content-inner" classList={{ wide: props.tab === "scheduled" }}>
             <div class="library-heading">

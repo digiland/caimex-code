@@ -170,6 +170,23 @@ export function Sidebar(props: {
     return groups.filter((group) => group.list.length > 0)
   })
 
+  const automationsRow = () => (
+    <button
+      class="sidebar-menu-row"
+      classList={{ current: props.libraryOpen && props.libraryTab === "scheduled" }}
+      title="Prompts, commands and scripts that run on a schedule or an event"
+      onClick={() => props.onLibrary("scheduled")}
+    >
+      <Icon name="clock" size={16} />
+      <span>Automations</span>
+      <Show when={failing() > 0}>
+        <span class="sidebar-badge alert" title={`${failing()} failed last time`}>
+          {failing()}
+        </span>
+      </Show>
+    </button>
+  )
+
   return (
     <aside
       class="sidebar"
@@ -224,7 +241,7 @@ export function Sidebar(props: {
           <Icon name="right" size={12} />
         </button>
       </Show>
-      <Show when={ws.tab() !== "agents"} fallback={<AgentList ws={ws} onNew={props.onNewAgent} />}>
+      <Show when={ws.tab() !== "agents"} fallback={<AgentList ws={ws} onNew={props.onNewAgent} extra={automationsRow()} />}>
         <>
           <div class="sidebar-head">
             <nav class="sidebar-menu" aria-label="Chat">
@@ -250,6 +267,7 @@ export function Sidebar(props: {
                 <Icon name="search" size={16} />
                 <span>Search</span>
               </button>
+              {automationsRow()}
             </nav>
             <Show when={searching()}>
               <label class="search">
@@ -404,22 +422,8 @@ export function Sidebar(props: {
       <nav class="sidebar-menu library-link" aria-label="Library">
         <button
           class="sidebar-menu-row"
-          classList={{ current: props.libraryOpen && props.libraryTab === "scheduled" }}
-          title="Prompts, commands and scripts that run on a schedule or an event"
-          onClick={() => props.onLibrary("scheduled")}
-        >
-          <Icon name="clock" size={16} />
-          <span>Automations</span>
-          <Show when={failing() > 0}>
-            <span class="sidebar-badge alert" title={`${failing()} failed last time`}>
-              {failing()}
-            </span>
-          </Show>
-        </button>
-        <button
-          class="sidebar-menu-row"
           classList={{ current: props.libraryOpen && props.libraryTab !== "scheduled" }}
-          title="Artifacts, projects, automations, connections, skills and memory"
+          title="Artifacts, projects, connections, skills and memory"
           onClick={() => props.onLibrary()}
         >
           <Icon name="book" size={16} />
