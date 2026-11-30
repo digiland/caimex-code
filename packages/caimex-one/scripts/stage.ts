@@ -9,10 +9,11 @@
 //
 // --os=mac|win|linux picks the platform (default: this machine's); --arch=arm64,x64 the
 // architectures (default: both on mac, x64 elsewhere). The CLI binaries come from
-// packages/cli builds, one --outdir per target, for example:
-//   bun run script/build.ts --target=opencode-darwin-arm64  --outdir=dist-mac-arm64
-//   bun run script/build.ts --target=opencode-windows-x64   --outdir=dist-win-x64
-//   bun run script/build.ts --target=opencode-linux-x64     --outdir=dist-linux-x64
+// packages/cli builds, one --outdir per target (build.ts reads the target from
+// OPENCODE_TARGET; without it, it builds every platform), for example:
+//   OPENCODE_TARGET=darwin-arm64  bun run script/build.ts --outdir=dist-mac-arm64
+//   OPENCODE_TARGET=windows-x64   bun run script/build.ts --outdir=dist-win-x64
+//   OPENCODE_TARGET=linux-x64     bun run script/build.ts --outdir=dist-linux-x64
 // or from --cli-<arch>=<file>, or from a published release with --cli-release=<tag|latest>:
 // the release's archive for that platform (the names install.sh uses), checked against
 // its SHA256SUMS. A release is the easy way to package for another OS: building the CLI
@@ -78,7 +79,7 @@ for (const arch of arches) {
   if (!existsSync(source))
     throw new Error(
       `No caimex CLI for ${os}-${arch} at ${source}. Build it in packages/cli with ` +
-        `\`bun run script/build.ts --target=${target} --outdir=dist-${os}-${arch}\`, or pass --cli-${arch}=<file> or --cli-release=latest.`,
+        `\`OPENCODE_TARGET=${target.replace(/^opencode-/, "")} bun run script/build.ts --outdir=dist-${os}-${arch}\`, or pass --cli-${arch}=<file> or --cli-release=latest.`,
     )
   const dest = path.join(resources, `caimex-cli-${os}-${arch}${exe}`)
   await copyFile(source, dest)

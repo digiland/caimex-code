@@ -74,14 +74,16 @@ jobs:
         run: bun run typecheck
 
       # One build per architecture, each in its own folder: build.ts clears its output.
+      # build.ts takes the target from OPENCODE_TARGET (a --target flag is ignored, and
+      # without a target it builds all twelve platforms).
       - name: Build the service for both Macs
         working-directory: packages/cli
         env:
           OPENCODE_VERSION: ${{ steps.version.outputs.cli }}
           OPENCODE_CHANNEL: latest
         run: |
-          bun run script/build.ts --target=opencode-darwin-arm64 --outdir=dist-mac-arm64
-          bun run script/build.ts --target=opencode-darwin-x64 --outdir=dist-mac-x64 --skip-install
+          OPENCODE_TARGET=darwin-arm64 bun run script/build.ts --outdir=dist-mac-arm64
+          OPENCODE_TARGET=darwin-x64 bun run script/build.ts --outdir=dist-mac-x64 --skip-install
 
       # The app's version is what installed copies compare against when updating.
       - name: Stage and build the app

@@ -133,7 +133,7 @@
     },
     "packages/caimex-one": {
       "name": "@caimex/one",
-      "version": "0.1.0",
+      "version": "0.5.0",
       "devDependencies": {
         "@types/node": "catalog:",
         "app-builder-lib": "26.15.7",
