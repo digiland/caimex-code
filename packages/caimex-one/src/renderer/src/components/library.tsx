@@ -109,7 +109,7 @@ export function Library(props: {
           </For>
         </nav>
         <div class="library-content">
-          <div class="library-content-inner">
+          <div class="library-content-inner" classList={{ wide: props.tab === "scheduled" }}>
             <div class="library-heading">
               <h1>{current().label}</h1>
               <p>{current().about}</p>
