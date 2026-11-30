@@ -1,0 +1,151 @@
+# Builds Caimex One for Macs (Apple silicon and Intel), signs and notarizes it when the
+# repo has the Apple settings, and publishes it to a GitHub Release in this repo.
+#
+# Every release goes out twice:
+#   one-vX.Y.Z   the versioned release, kept for history
+#   one-latest   always the newest build: the app's update feed (electron-builder's
+#                generic provider reads latest-mac.yml here) and the website's download
+#                link (.../releases/download/one-latest/caimex-one-mac-arm64.dmg)
+# Neither is ever marked the repo's latest release: Caimex Code's updater reads the
+# latest release, and must never find One's feed there (or One Code's).
+#
+# Signing uses the same settings as Caimex Code (release-caimex.yml): secrets
+# APPLE_CERTIFICATE (base64 Developer ID .p12), APPLE_CERTIFICATE_PASSWORD and
+# APPLE_APP_SPECIFIC_PASSWORD; variables APPLE_ID and APPLE_TEAM_ID. Without them the app
+# still builds, unsigned: macOS asks people to allow it in Privacy & Security before it
+# opens, and it can't update itself.
+#
+# Trigger: push a tag like one-v0.5.0, or run it by hand with a version. A manual run
+# with dry_run keeps the build as a workflow artifact and publishes nothing.
+name: Release Caimex One
+
+on:
+  push:
+    tags: ["one-v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, without a prefix (e.g. 0.5.0)"
+        required: true
+      dry_run:
+        description: "Build only, as a workflow artifact (publishes nothing)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency: release-caimex-one
+
+jobs:
+  mac:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Tags, to name the bundled service after the CLI release it matches.
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Resolve versions
+        id: version
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            version="${{ inputs.version }}"
+          else
+            version="${GITHUB_REF_NAME#one-v}"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # The service inside the app reports the newest CLI release at or before this
+          # commit; the app warns about a service older than it needs, so it must not
+          # carry the app's own 0.x number.
+          cli=$(git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null || echo v2.4.1)
+          echo "cli=${cli#v}" >> "$GITHUB_OUTPUT"
+          echo "Caimex One $version, service ${cli#v}"
+
+      - run: bun install
+
+      - name: Check
+        working-directory: packages/caimex-one
+        run: bun run typecheck
+
+      # One build per architecture, each in its own folder: build.ts clears its output.
+      - name: Build the service for both Macs
+        working-directory: packages/cli
+        env:
+          OPENCODE_VERSION: ${{ steps.version.outputs.cli }}
+          OPENCODE_CHANNEL: latest
+        run: |
+          bun run script/build.ts --target=opencode-darwin-arm64 --outdir=dist-mac-arm64
+          bun run script/build.ts --target=opencode-darwin-x64 --outdir=dist-mac-x64 --skip-install
+
+      # The app's version is what installed copies compare against when updating.
+      - name: Stage and build the app
+        working-directory: packages/caimex-one
+        run: |
+          npm pkg set version="${{ steps.version.outputs.version }}"
+          bun run stage --os=mac
+          bun run build
+
+      - name: Package
+        working-directory: packages/caimex-one
+        timeout-minutes: 60
+        env:
+          CSC_LINK: ${{ secrets.APPLE_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ vars.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          if [ -z "$CSC_LINK" ]; then
+            echo "::warning::No Apple signing settings in this repo: Caimex One is built unsigned and can't update itself."
+            # Without this electron-builder looks for a signing identity on the runner.
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+          fi
+          npx electron-builder --mac --arm64 --x64 --config electron-builder.config.ts --publish never
+
+      - name: Keep the build (dry run)
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: caimex-one-mac-${{ steps.version.outputs.version }}
+          path: |
+            packages/caimex-one/dist/*.dmg
+            packages/caimex-one/dist/*.zip
+            packages/caimex-one/dist/latest-mac.yml
+          if-no-files-found: error
+
+      - name: Publish
+        if: ${{ !inputs.dry_run }}
+        working-directory: packages/caimex-one/dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          SIGNED: ${{ secrets.APPLE_CERTIFICATE != '' }}
+        run: |
+          files=(*.dmg *.zip *.blockmap latest-mac.yml)
+          signed="signed and notarized"
+          [ "$SIGNED" != "true" ] && signed="unsigned: macOS asks you to allow it under System Settings → Privacy & Security the first time"
+          notes="Caimex One $VERSION for Macs ($signed).
+
+          Download caimex-one-mac-arm64.dmg for Apple silicon (M1 or later) or caimex-one-mac-x64.dmg for Intel, open it and drag Caimex One into Applications. Install guide: https://github.com/digiland/caimex-code/blob/caimex-one/packages/caimex-one/INSTALL.md"
+
+          # The versioned release.
+          if ! gh release view "one-v$VERSION" >/dev/null 2>&1; then
+            gh release create "one-v$VERSION" --target "$GITHUB_SHA" --title "Caimex One $VERSION" \
+              --notes "$notes" --latest=false
+          fi
+          gh release upload "one-v$VERSION" "${files[@]}" --clobber
+
+          # The feed and download link. A prerelease is never the repo's latest release,
+          # so Caimex Code's updater can't land on it.
+          if ! gh release view one-latest >/dev/null 2>&1; then
+            gh release create one-latest --target "$GITHUB_SHA" --title "Caimex One (latest)" \
+              --notes "$notes" --prerelease --latest=false
+          else
+            gh release edit one-latest --notes "$notes" --prerelease --latest=false
+          fi
+          gh release upload one-latest "${files[@]}" --clobber
