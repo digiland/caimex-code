@@ -158,9 +158,9 @@ On first connect a packaged app adds its `Resources/caimex-work` to
 Signing follows the same environment variables as Caimex Code (see
 `electron-builder.config.ts`).
 
-A packaged app's CLI is usually a different version from an installed `caimex`, and
-`service start` from a different version can replace the running service, stopping
-work in progress. To try a build without that, give it its own service:
+A packaged app joins a service that is already running (`service status`) and starts
+its bundled one only when none is, so it never replaces the CLI's or Caimex Code's
+service. To try a build against a service of its own anyway:
 
 ```bash
 export XDG_CONFIG_HOME=/tmp/one/config XDG_DATA_HOME=/tmp/one/data XDG_STATE_HOME=/tmp/one/state XDG_CACHE_HOME=/tmp/one/cache
@@ -168,6 +168,18 @@ export XDG_CONFIG_HOME=/tmp/one/config XDG_DATA_HOME=/tmp/one/data XDG_STATE_HOM
 "dist/mac-arm64/Caimex One.app/Contents/MacOS/Caimex One" --remote-debugging-port=9355
 ```
 
+## Releases
+
+`.github/workflows/release-caimex-one.yml` builds, signs and notarizes the macOS app
+(arm64 and x64) when a `one-vX.Y.Z` tag is pushed, or by hand from the Actions tab. Each
+release goes to `digiland/caimex-code` as `one-vX.Y.Z`, and its files also replace the
+`one-latest` release, which is the app's update feed and the website's download link.
+Neither is marked the repo's latest release, so Caimex Code's updater never sees them.
+Signing uses the same secrets as Caimex Code (`electron-builder.config.ts`).
+`.github/workflows/check-caimex-one.yml` typechecks and builds on every change.
+
+For people installing the app, see [INSTALL.md](./INSTALL.md).
+
 ## Not built yet
 
-A dedicated CI release workflow for Caimex One (auto-update plumbing and GitHub publish config are in place), hosted cloud service sync (see [PLATFORM.md](./PLATFORM.md)).
+Windows and Linux releases, app tests beyond the typecheck and build, hosted cloud service sync (see [PLATFORM.md](./PLATFORM.md)).

@@ -1,7 +1,7 @@
 {
   "name": "@caimex/one",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.5.0",
   "productName": "Caimex One",
   "description": "Caimex One: chat, work and code in one desktop app, on the Caimex Code v2 daemon",
   "type": "module",
