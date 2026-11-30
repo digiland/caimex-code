@@ -373,14 +373,11 @@ export type ArtifactID = string
 
 export type ArtifactTime = { created: number; updated: number }
 
-export type MachineInfo = {
-  id: string
-  online: boolean
-  paired: boolean
-  os?: string
-  arch?: string
-  connection?: { kind: "websocket" | "iroh"; path?: "direct" | "relayed"; rtt?: number }
-}
+export type MachineTransport =
+  | { type: "websocket" }
+  | { type: "iroh"; route?: { path: "direct" | "relayed"; rtt: number } }
+
+export type MachineRefusal = { type: "protocol-mismatch"; worker: number; server: number } | { type: "protocol-error" }
 
 export type MachineReach = { type: "url"; url: string }
 
@@ -394,9 +391,9 @@ export type PushLevel = "all" | "attention" | "none"
 
 export type PushRegistered = { publicKey: string }
 
-export type SpaceEpoch = string
-
 export type SpaceCursor = string
+
+export type SpaceEpoch = string
 
 export type ReferenceGitSource = { type: "git"; repository: string; branch?: string }
 
@@ -751,6 +748,7 @@ export type ModelCompatibility = {
   cacheFormat?: ModelCacheFormat
   supportsThinkingBlockBinding?: boolean
   supportsEffortUpdates?: boolean
+  supportsSystemUpdates?: boolean
   mediaInput?: ModelMediaInput
 }
 
@@ -1068,6 +1066,12 @@ export type ArtifactInfo = {
   url: string
   time: ArtifactTime
 }
+
+export type MachineStatus =
+  | { type: "unpaired" }
+  | { type: "offline" }
+  | { type: "online"; os: string; arch: string; connection?: MachineTransport }
+  | { type: "incompatible"; reason: MachineRefusal }
 
 export type MachineInvite = {
   name: string
@@ -2437,6 +2441,8 @@ export type AutomationTrigger =
 
 export type ArtifactContent = { info: ArtifactInfo; files: { [x: string]: string } }
 
+export type MachineInfo = { id: string; status: MachineStatus }
+
 export type PushDevice = {
   id: PushDeviceID
   name: string
@@ -2772,7 +2778,7 @@ export type ConfigEntry =
           media_blob?: boolean
           artifacts?: boolean
           console_watches?: boolean
-          recommended_api?: boolean
+          model_speeds?: boolean
           full_codemode?: boolean
           codemode_agents?: boolean
           machines?: boolean
@@ -2783,6 +2789,7 @@ export type ConfigEntry =
           compaction_jobs?: boolean
           sqlite_fts?: boolean
           browser_stream_tunnel?: boolean
+          opencode_free_models?: boolean
           video_generate?: boolean | { model?: string | { providerID: string; model: string; variant?: string } }
           part_rows?: boolean
           image_generate?: boolean | { model?: string | { providerID: string; model: string; variant?: string } }
@@ -5075,17 +5082,19 @@ export type ExperimentalPushSettingsSetInput = { readonly paused: boolean; reado
 
 export type ExperimentalPushSettingsSetOutput = { data: PushSettings }["data"]
 
-export type ExperimentalSpaceSetInput = { readonly space: string; readonly key: string; readonly value: string }
+export type ExperimentalSpaceWriteInput = {
+  readonly changes: ReadonlyArray<{ readonly space: string; readonly key: string; readonly value: string | null }>
+}
 
-export type ExperimentalSpaceSetOutput = void
+export type ExperimentalSpaceWriteOutput = {
+  spaces: Array<{ space: SpaceName; revision: SpaceRevision; cursor: SpaceCursor }>
+}
 
-export type ExperimentalSpaceDeleteInput = { readonly space: string; readonly key: string }
+export type ExperimentalSpaceSyncInput = {
+  readonly spaces: ReadonlyArray<{ readonly space: string; readonly cursor?: string }>
+}
 
-export type ExperimentalSpaceDeleteOutput = void
-
-export type ExperimentalSpaceSyncInput = { readonly space: string; readonly cursor?: string | undefined }
-
-export type ExperimentalSpaceSyncOutput = SpacePage
+export type ExperimentalSpaceSyncOutput = { pages: Array<SpacePage> }
 
 export type ExperimentalSpaceSubscribeInput = {
   readonly stream: string
@@ -5253,7 +5262,10 @@ export type ConfigGetOutput = Array<ConfigEntry>
 
 export type ConfigShellsOutput = Array<ConfigShellOption>
 
-export type ExperimentalConfigUpdateInput = { readonly shell: string | null }
+export type ExperimentalConfigUpdateInput = {
+  readonly shell?: string | null | undefined
+  readonly opencode_free_models?: boolean | null | undefined
+}
 
 export type ExperimentalConfigUpdateOutput = void
 

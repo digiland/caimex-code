@@ -2570,15 +2570,23 @@ export type ExperimentalJobCancelOperation<E = never> = (
 
 export type ExperimentalMachineListOutput = ReadonlyArray<{
   readonly id: string
-  readonly online: boolean
-  readonly paired: boolean
-  readonly os?: string
-  readonly arch?: string
-  readonly connection?: {
-    readonly kind: "websocket" | "iroh"
-    readonly path?: "direct" | "relayed"
-    readonly rtt?: number
-  }
+  readonly status:
+    | { readonly type: "unpaired" }
+    | { readonly type: "offline" }
+    | {
+        readonly type: "online"
+        readonly os: string
+        readonly arch: string
+        readonly connection?:
+          | { readonly type: "websocket" }
+          | { readonly type: "iroh"; readonly route?: { readonly path: "direct" | "relayed"; readonly rtt: number } }
+      }
+    | {
+        readonly type: "incompatible"
+        readonly reason:
+          | { readonly type: "protocol-mismatch"; readonly worker: number; readonly server: number }
+          | { readonly type: "protocol-error" }
+      }
 }>
 export type ExperimentalMachineListOperation<E = never> = () => Effect.Effect<ExperimentalMachineListOutput, E>
 
@@ -2678,39 +2686,42 @@ export type ExperimentalPushSettingsSetOperation<E = never> = (
   input: ExperimentalPushSettingsSetInput,
 ) => Effect.Effect<ExperimentalPushSettingsSetOutput, E>
 
-export type ExperimentalSpaceSetInput = { readonly space: string; readonly key: string; readonly value: string }
-export type ExperimentalSpaceSetOutput = void
-export type ExperimentalSpaceSetOperation<E = never> = (
-  input: ExperimentalSpaceSetInput,
-) => Effect.Effect<ExperimentalSpaceSetOutput, E>
+export type ExperimentalSpaceWriteInput = {
+  readonly changes: ReadonlyArray<{ readonly space: string; readonly key: string; readonly value: string | null }>
+}
+export type ExperimentalSpaceWriteOutput = {
+  readonly spaces: ReadonlyArray<{ readonly space: string; readonly revision: number; readonly cursor: string }>
+}
+export type ExperimentalSpaceWriteOperation<E = never> = (
+  input: ExperimentalSpaceWriteInput,
+) => Effect.Effect<ExperimentalSpaceWriteOutput, E>
 
-export type ExperimentalSpaceDeleteInput = { readonly space: string; readonly key: string }
-export type ExperimentalSpaceDeleteOutput = void
-export type ExperimentalSpaceDeleteOperation<E = never> = (
-  input: ExperimentalSpaceDeleteInput,
-) => Effect.Effect<ExperimentalSpaceDeleteOutput, E>
-
-export type ExperimentalSpaceSyncInput = { readonly space: string; readonly cursor?: string | undefined }
-export type ExperimentalSpaceSyncOutput =
-  | {
-      readonly type: "snapshot"
-      readonly space: string
-      readonly epoch: string
-      readonly revision: number
-      readonly entries: ReadonlyArray<{ readonly key: string; readonly value: string }>
-      readonly cursor: string
-      readonly next?: string | undefined
-    }
-  | {
-      readonly type: "delta"
-      readonly space: string
-      readonly epoch: string
-      readonly revision: number
-      readonly entries: ReadonlyArray<{ readonly key: string; readonly value: string }>
-      readonly cursor: string
-      readonly next?: string | undefined
-      readonly deleted: ReadonlyArray<string>
-    }
+export type ExperimentalSpaceSyncInput = {
+  readonly spaces: ReadonlyArray<{ readonly space: string; readonly cursor?: string | undefined }>
+}
+export type ExperimentalSpaceSyncOutput = {
+  readonly pages: ReadonlyArray<
+    | {
+        readonly type: "snapshot"
+        readonly space: string
+        readonly epoch: string
+        readonly revision: number
+        readonly entries: ReadonlyArray<{ readonly key: string; readonly value: string }>
+        readonly cursor: string
+        readonly next?: string | undefined
+      }
+    | {
+        readonly type: "delta"
+        readonly space: string
+        readonly epoch: string
+        readonly revision: number
+        readonly entries: ReadonlyArray<{ readonly key: string; readonly value: string }>
+        readonly cursor: string
+        readonly next?: string | undefined
+        readonly deleted: ReadonlyArray<string>
+      }
+  >
+}
 export type ExperimentalSpaceSyncOperation<E = never> = (
   input: ExperimentalSpaceSyncInput,
 ) => Effect.Effect<ExperimentalSpaceSyncOutput, E>
@@ -2787,8 +2798,7 @@ export interface ExperimentalApi<E = never> {
     readonly settings: { readonly set: ExperimentalPushSettingsSetOperation<E> }
   }
   readonly space: {
-    readonly set: ExperimentalSpaceSetOperation<E>
-    readonly delete: ExperimentalSpaceDeleteOperation<E>
+    readonly write: ExperimentalSpaceWriteOperation<E>
     readonly sync: ExperimentalSpaceSyncOperation<E>
     readonly subscribe: ExperimentalSpaceSubscribeOperation<E>
     readonly unsubscribe: ExperimentalSpaceUnsubscribeOperation<E>
@@ -3058,10 +3068,13 @@ export interface ConfigApi<E = never> {
   readonly update: ExperimentalConfigUpdateOperation<E>
 }
 
-export type ExperimentalConfigUpdateInput = { readonly shell: string | null }
+export type ExperimentalConfigUpdateInput = {
+  readonly shell?: string | null
+  readonly opencode_free_models?: boolean | null
+}
 export type ExperimentalConfigUpdateOutput = void
 export type ExperimentalConfigUpdateOperation<E = never> = (
-  input: ExperimentalConfigUpdateInput,
+  input?: ExperimentalConfigUpdateInput,
 ) => Effect.Effect<ExperimentalConfigUpdateOutput, E>
 
 export interface ExperimentalConfigApi<E = never> {

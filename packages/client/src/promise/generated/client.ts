@@ -304,10 +304,8 @@ import type {
   ExperimentalPushSessionRemoveOutput,
   ExperimentalPushSettingsSetInput,
   ExperimentalPushSettingsSetOutput,
-  ExperimentalSpaceSetInput,
-  ExperimentalSpaceSetOutput,
-  ExperimentalSpaceDeleteInput,
-  ExperimentalSpaceDeleteOutput,
+  ExperimentalSpaceWriteInput,
+  ExperimentalSpaceWriteOutput,
   ExperimentalSpaceSyncInput,
   ExperimentalSpaceSyncOutput,
   ExperimentalSpaceSubscribeInput,
@@ -853,7 +851,7 @@ export function make(options: ClientOptions) {
             path: `/api/session/${encodeURIComponent(input.sessionID)}/shell`,
             body: { id: input["id"], command: input["command"] },
             successStatus: 204,
-            declaredStatuses: [400, 401, 404],
+            declaredStatuses: [400, 401, 404, 503],
             empty: true,
           },
           requestOptions,
@@ -1416,7 +1414,7 @@ export function make(options: ClientOptions) {
               query: { location: input["location"], path: input["path"] },
               body: input["payload"],
               successStatus: 200,
-              declaredStatuses: [400, 401, 404],
+              declaredStatuses: [400, 401, 404, 503],
               empty: false,
               binaryBody: true,
             },
@@ -1993,35 +1991,24 @@ export function make(options: ClientOptions) {
         },
       },
       space: {
-        set: (input: ExperimentalSpaceSetInput, requestOptions?: RequestOptions) =>
-          request<ExperimentalSpaceSetOutput>(
+        write: (input: ExperimentalSpaceWriteInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalSpaceWriteOutput>(
             {
-              method: "PUT",
-              path: `/api/experimental/space/${encodeURIComponent(input.space)}/${encodeURIComponent(input.key)}`,
-              body: { value: input["value"] },
-              successStatus: 204,
+              method: "POST",
+              path: `/api/experimental/space/write`,
+              body: { changes: input["changes"] },
+              successStatus: 200,
               declaredStatuses: [400, 401],
-              empty: true,
-            },
-            requestOptions,
-          ),
-        delete: (input: ExperimentalSpaceDeleteInput, requestOptions?: RequestOptions) =>
-          request<ExperimentalSpaceDeleteOutput>(
-            {
-              method: "DELETE",
-              path: `/api/experimental/space/${encodeURIComponent(input.space)}/${encodeURIComponent(input.key)}`,
-              successStatus: 204,
-              declaredStatuses: [400, 401],
-              empty: true,
+              empty: false,
             },
             requestOptions,
           ),
         sync: (input: ExperimentalSpaceSyncInput, requestOptions?: RequestOptions) =>
           request<ExperimentalSpaceSyncOutput>(
             {
-              method: "GET",
-              path: `/api/experimental/space/${encodeURIComponent(input.space)}`,
-              query: { cursor: input["cursor"] },
+              method: "POST",
+              path: `/api/experimental/space/sync`,
+              body: { spaces: input["spaces"] },
               successStatus: 200,
               declaredStatuses: [400, 401],
               empty: false,
@@ -2108,12 +2095,12 @@ export function make(options: ClientOptions) {
           ),
       },
       config: {
-        update: (input: ExperimentalConfigUpdateInput, requestOptions?: RequestOptions) =>
+        update: (input?: ExperimentalConfigUpdateInput, requestOptions?: RequestOptions) =>
           request<ExperimentalConfigUpdateOutput>(
             {
               method: "PATCH",
               path: `/api/experimental/config`,
-              body: { shell: input["shell"] },
+              body: { shell: input?.["shell"], opencode_free_models: input?.["opencode_free_models"] },
               successStatus: 204,
               declaredStatuses: [400, 401, 404],
               empty: true,
@@ -2580,7 +2567,7 @@ export function make(options: ClientOptions) {
             path: `/api/fs/read/${encodePath(input.path)}`,
             query: { location: input["location"] },
             successStatus: 200,
-            declaredStatuses: [400, 401, 404],
+            declaredStatuses: [400, 401, 404, 503],
             empty: false,
             binary: true,
           },
@@ -2593,7 +2580,7 @@ export function make(options: ClientOptions) {
             path: `/api/fs/list`,
             query: { location: input?.["location"], path: input?.["path"] },
             successStatus: 200,
-            declaredStatuses: [400, 401, 404],
+            declaredStatuses: [400, 401, 404, 503],
             empty: false,
           },
           requestOptions,
@@ -2605,7 +2592,7 @@ export function make(options: ClientOptions) {
             path: `/api/fs/find`,
             query: { location: input["location"], query: input["query"], type: input["type"], limit: input["limit"] },
             successStatus: 200,
-            declaredStatuses: [400, 401, 404],
+            declaredStatuses: [400, 401, 404, 503],
             empty: false,
           },
           requestOptions,
@@ -2695,7 +2682,7 @@ export function make(options: ClientOptions) {
               env: input?.["env"],
             },
             successStatus: 200,
-            declaredStatuses: [400, 401, 404],
+            declaredStatuses: [400, 401, 404, 503],
             empty: false,
           },
           requestOptions,
@@ -2779,7 +2766,7 @@ export function make(options: ClientOptions) {
               metadata: input["metadata"],
             },
             successStatus: 200,
-            declaredStatuses: [400, 401, 404],
+            declaredStatuses: [400, 401, 404, 503],
             empty: false,
           },
           requestOptions,

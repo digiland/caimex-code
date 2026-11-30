@@ -7,6 +7,8 @@ process.env.NPM_CONFIG_AUDIT = "false"
 // Caimex: keeps the Caimex plugin's gateway catalog fetch off the network in tests (the
 // CLI's test environment sets the same flag).
 process.env.OPENCODE_DISABLE_MODELS_FETCH = "true"
+// Git Bash exports SHELL=/usr/bin/bash. Windows tests expect the platform default shell, PowerShell.
+if (process.platform === "win32") delete process.env.SHELL
 
 // Direct `bun test` invocations bypass `packages/core/script/test.ts`.
 // Isolate home and XDG roots before any module reads them.
