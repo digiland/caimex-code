@@ -90,7 +90,7 @@ const PAGES: Record<Section, { title: string; note: string }> = {
   },
   tools: {
     title: "Tools",
-    note: "What it may use at all. An access level in a thread decides what it may do with them.",
+    note: "What the assistant may use at all. A tool you switch off is gone from every thread; tools from connections are under Connections.",
   },
   ratings: {
     title: "Ratings",

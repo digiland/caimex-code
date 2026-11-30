@@ -96,7 +96,13 @@ export function Artifacts(props: { ws: Workspace; api: Api; onOpen: (session: Se
                       <span class="artifact-preview">
                         <Switch fallback={<Icon name={group.icon} size={18} />}>
                           <Match when={item.kind === "image"}>
-                            <img src={`${previewURL(item.full)}?thumb=320`} alt="" loading="lazy" decoding="async" />
+                            <img
+                              src={`${previewURL(item.full)}?thumb=320`}
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                              onLoad={(event) => event.currentTarget.parentElement?.setAttribute("data-loaded", "")}
+                            />
                           </Match>
                           <Match when={item.kind === "video"}>
                             <video src={`${previewURL(item.full)}#t=0.5`} preload="metadata" muted />
@@ -147,6 +153,12 @@ export function Projects(props: { ws: Workspace; onOpen: (session: Session, path
   return (
     <Show when={folders().length} fallback={<p class="empty">No folders yet. A thread makes one when it starts.</p>}>
       <div class="folder-list">
+        <div class="folder-head" aria-hidden="true">
+          <span>Folder</span>
+          <span class="spacer" />
+          <span>Threads</span>
+          <span class="folder-head-age">Last used</span>
+        </div>
         <For each={folders()}>
           {(folder) => (
             <div class="folder-row">

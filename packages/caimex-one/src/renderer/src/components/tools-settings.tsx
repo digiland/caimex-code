@@ -34,6 +34,14 @@ const NAMES: Record<string, string> = {
   search_conversations: "Search earlier conversations",
   code_navigation: "Navigate code (definitions, references, errors)",
   experimental_image_generate: "Make images",
+  generate_image: "Make images",
+  generate_video: "Make videos",
+  automation_create: "Create automations",
+  automation_list: "List automations",
+  automation_pause: "Pause automations",
+  automation_resume: "Resume automations",
+  automation_delete: "Delete automations",
+  automation_update: "Change automations",
   execute: "Run several tools in one go (Code Mode)",
   opencode_models: "List the models you can use",
   opencode_session_move: "Move a thread to another folder",
@@ -44,7 +52,32 @@ const NAMES: Record<string, string> = {
   opencode_list_mcp_resources: "List what connections offer",
   opencode_read_mcp_resource: "Read from a connection",
 }
-const nameOf = (id: string) => NAMES[id] ?? id
+// Anything without a plain name reads as its own words: "github_create_issue" is
+// "Github create issue", never an id.
+const nameOf = (id: string) => {
+  if (NAMES[id]) return NAMES[id]
+  const words = id.replace(/[_.-]+/g, " ").trim()
+  return words ? words[0].toUpperCase() + words.slice(1) : id
+}
+// Tool descriptions are written for the model ("Use this tool when…", rules in capitals).
+// Keep the first sentence that describes what it does, without markdown, kept short.
+function aboutOf(text: string | undefined) {
+  if (!text) return ""
+  const plain = text.replace(/[`*_#>]/g, "").replace(/\s+/g, " ").trim()
+  const sentences = plain.split(/(?<=[.!?])\s+/)
+  const first =
+    sentences.find((sentence) => !/^(use (this|when|it)|you (must|should)|important|never|always|note)\b/i.test(sentence)) ??
+    sentences[0] ??
+    ""
+  // What's left of a model instruction, turned toward the person reading it.
+  const said = first
+    .replace(/^use this tool (when|if) you need to\s+/i, "")
+    .replace(/^use this tool (to|for)\s+/i, "")
+    .replace(/\bthe (user|person)\b/gi, "you")
+    .replace(/\bduring execution\b/gi, "while it works")
+  const line = said ? said[0].toUpperCase() + said.slice(1) : said
+  return line.length > 160 ? `${line.slice(0, 157).trimEnd()}…` : line
+}
 
 export function ToolsSettingsPage() {
   const [tools, { mutate }] = createResource(() => window.caimex.tools.get())
@@ -60,10 +93,6 @@ export function ToolsSettingsPage() {
   }
   return (
     <>
-      <p class="pref-intro">
-        What the assistant can use. Switch a tool off and it disappears for every thread, whatever the thread may do
-        without asking. Tools from connections are under Connections.
-      </p>
       <Show when={(tools() ?? []).length > 8}>
         <label class="search tools-search">
           <Icon name="search" size={14} />
@@ -82,13 +111,10 @@ export function ToolsSettingsPage() {
           <div class="pref">
             <div class="pref-text">
               <span class="pref-label">
-                {NAMES[tool.id] ?? tool.id}
-                <Show when={NAMES[tool.id]}>
-                  <code class="tool-id">{tool.id}</code>
-                </Show>
+                <span title={tool.id}>{nameOf(tool.id)}</span>
               </span>
-              <Show when={tool.about}>
-                <span class="pref-hint">{tool.about}</span>
+              <Show when={aboutOf(tool.about)}>
+                <span class="pref-hint">{aboutOf(tool.about)}</span>
               </Show>
             </div>
             <div class="pref-control">
@@ -96,7 +122,7 @@ export function ToolsSettingsPage() {
                 class="toggle"
                 role="switch"
                 aria-checked={tool.on}
-                aria-label={NAMES[tool.id] ?? tool.id}
+                aria-label={nameOf(tool.id)}
                 onClick={() => void switchTo(tool, !tool.on)}
               >
                 <span />

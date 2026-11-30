@@ -166,14 +166,24 @@ const ORIGINS = [
 function summary(skill: Skill) {
   const text = (skill.content ?? "").replace(/^---[\s\S]*?---\s*/, "")
   const described = /^description:\s*(.+)$/m.exec(skill.content ?? "")?.[1]
-  return (
+  const line =
     described ??
     text
       .split("\n")
-      .find((line) => line.trim() && !line.startsWith("#"))
+      .find((item) => item.trim() && !item.startsWith("#"))
       ?.trim() ??
     ""
-  )
+  // Markdown and list marks read as noise in a one-line summary.
+  return line
+    .replace(/^[-*]\s+/, "")
+    .replace(/[`*_]/g, "")
+    .replace(/^["']|["']$/g, "")
+    .trim()
+}
+// "write-brief" or "save_meeting_minutes" as a title: "Write brief", "Save meeting minutes".
+const skillTitle = (name: string) => {
+  const words = name.replace(/[_-]+/g, " ").trim()
+  return words ? words[0].toUpperCase() + words.slice(1) : name
 }
 
 function Skills(props: { api: Api; directory: string | undefined; home?: string }) {
@@ -229,7 +239,9 @@ function Skills(props: { api: Api; directory: string | undefined; home?: string 
                     <div class="lib-item">
                       <button class="lib-row" onClick={() => setOpen(open() === skill.name ? undefined : skill.name)}>
                         <Icon name={open() === skill.name ? "chevron" : "right"} size={12} />
-                        <span class="lib-name">{skill.name}</span>
+                        <span class="lib-name" title={skill.name}>
+                          {skillTitle(skill.name)}
+                        </span>
                         <span class="lib-detail">{summary(skill)}</span>
                       </button>
                       <Show when={open() === skill.name}>
@@ -356,11 +368,16 @@ function MemoryStore(props: {
       <For each={props.entries}>
         {(entry, index) => (
           <div class="memory-entry">
-            <input
-              class="field"
+            <textarea
+              class="field memory-text"
+              rows={1}
               value={entry}
               onChange={(event) => replace(index(), event.currentTarget.value)}
-              onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.shiftKey) return
+                event.preventDefault()
+                event.currentTarget.blur()
+              }}
             />
             <button class="ghost" title="Forget this" onClick={() => replace(index(), "")}>
               <Icon name="close" size={12} />

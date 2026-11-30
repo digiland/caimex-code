@@ -29,7 +29,7 @@ const CHAT_STARTERS: Starter[] = [
     accent: "var(--net)",
   },
   {
-    title: "Image Studio",
+    title: "Image studio",
     about: "Generate or edit visuals",
     text: "",
     role: "build",

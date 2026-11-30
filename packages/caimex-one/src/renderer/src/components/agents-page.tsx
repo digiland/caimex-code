@@ -140,7 +140,9 @@ export function AgentList(props: { ws: Workspace; onNew: () => void; extra?: JSX
             <span class="contact-name">{displayName(row().agent.id)}</span>
             <span class="contact-meta">
               <Show when={row().count > 0}>
-                <span class="contact-count">{row().count}</span>
+                <span class="contact-count" title={`${row().count} ${row().count === 1 ? "conversation" : "conversations"}`}>
+                  {row().count}
+                </span>
               </Show>
               <span class="contact-time">{row().latest ? relativeTime(row().latest!.time.updated) : ""}</span>
             </span>

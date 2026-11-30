@@ -232,6 +232,17 @@ function summaryOf(job: AutomationInfo) {
 }
 
 
+// The service's refusals, said as what to do about them.
+function explain(message: string) {
+  if (/permission denied: shell/i.test(message))
+    return "The service won't run this command unattended. Commands with pipes (|), redirects or chained steps are refused; try a single command, or describe it in words above and let an agent set it up."
+  if (/needs approval, and nobody is present/i.test(message))
+    return "This would need your OK every time it runs, and nobody is there to give it. Describe it in words above instead: an agent sets it up with the access it needs."
+  if (/permission denied/i.test(message))
+    return "The service refused this automation: the agent running it isn't allowed to do that unattended."
+  return message
+}
+
 export function Scheduled(props: {
   ws: Workspace
   onOpen: (sessionID: string) => void
@@ -401,7 +412,7 @@ export function Scheduled(props: {
       setDraft(undefined)
       await refetch()
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
+      setError(explain(cause instanceof Error ? cause.message : String(cause)))
     } finally {
       setBusy(false)
     }
@@ -941,7 +952,7 @@ export function Scheduled(props: {
               <Show when={error()}>
                 <p class="lib-error">{error()}</p>
               </Show>
-              <div class="actions">
+              <div class="actions auto-form-actions">
                 <button class="button primary" disabled={busy() || !!problem()} title={problem()} onClick={() => void save()}>
                   {busy() ? "Saving…" : "Save automation"}
                 </button>

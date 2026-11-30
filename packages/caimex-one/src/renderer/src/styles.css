@@ -6976,3 +6976,107 @@ button.turn-stats[aria-expanded="true"] {
     max-width: 200px;
   }
 }
+
+/* ---- UI review batch 3 ------------------------------------------------------- */
+/* Memory notes grow with their text instead of cutting it off. */
+.memory-text {
+  resize: none;
+  field-sizing: content;
+  min-height: 36px;
+  line-height: 1.45;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  font: inherit;
+}
+/* Projects: a quiet header names the columns. */
+.folder-head {
+  display: flex;
+  gap: 10px;
+  padding: 4px 48px 6px 33px;
+  font-size: 12px;
+  color: var(--faint);
+}
+.folder-head-age {
+  width: 64px;
+  text-align: right;
+}
+.folder-age {
+  width: 64px;
+  text-align: right;
+}
+/* A count of conversations, not an unread badge. */
+.contact-count {
+  background: transparent;
+  font-weight: 500;
+  padding: 0;
+}
+/* "Connect" on a tool card reads as an action. */
+.tool-card:not(.on) .tool-state {
+  color: var(--primary);
+  font-weight: 600;
+}
+/* Thumbnails: a soft shimmer while they load, and portraits keep their heads. */
+.artifact-preview {
+  background: linear-gradient(90deg, var(--side), var(--hover), var(--side));
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+.artifact-preview img {
+  object-position: top;
+}
+.artifact-preview[data-loaded],
+.artifact-preview:has(> svg) {
+  animation: none;
+  background: var(--side);
+}
+@keyframes shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .artifact-preview {
+    animation: none;
+  }
+}
+/* Settings: the close button doesn't shift when a page grows a scrollbar. */
+.settings-body {
+  scrollbar-gutter: stable;
+}
+/* The Code sidebar's folder counts line up with the thread dates; the + takes the
+   count's place on hover instead of pushing it left. */
+.project-group-row {
+  position: relative;
+}
+.project-group-add {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.project-group-row:hover .project-group-count {
+  opacity: 0;
+}
+.project-group-count {
+  margin-right: 8px;
+}
+/* The hand-made automation form: a readable width, presets that look pressable, and
+   Save that stays in reach at the bottom while the form scrolls. */
+.schedule-form {
+  max-width: 720px;
+}
+.auto-preset-list .chip {
+  border: 0.5px solid var(--line-strong);
+  border-radius: 99px;
+  padding: 0 12px;
+  height: 28px;
+}
+.auto-form-actions {
+  position: sticky;
+  bottom: 0;
+  padding: 12px 0;
+  background: var(--ground);
+}
