@@ -10,6 +10,7 @@
 //   neither                            unsigned, for this Mac only
 // Windows builds are unsigned for now (SmartScreen warns on first run); give CSC_LINK a
 // Windows code-signing certificate to sign them. Linux packages aren't signed.
+import { execFileSync } from "node:child_process"
 import { stat } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -59,6 +60,15 @@ const config: Configuration = {
       const info = await stat(path.join(resources, file)).catch(() => undefined)
       if (!info?.isFile() || info.size === 0)
         throw new Error(`Packaged app is missing ${file}; run \`bun run stage\` first.`)
+    }
+    // Unsigned, Electron's framework keeps the signature it shipped with while the app
+    // binary is relinked with the hardened-runtime flag, and macOS then refuses to load
+    // the framework ("different Team IDs"): the app doesn't open at all. Signing the whole
+    // bundle ad hoc, without the hardened runtime, gives every part the same (no-team)
+    // signature, so it opens after the Privacy & Security "Open Anyway" step.
+    if (context.electronPlatformName === "darwin" && !signed) {
+      const bundle = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`)
+      execFileSync("codesign", ["--force", "--deep", "--sign", "-", bundle], { stdio: "inherit" })
     }
   },
   mac: {
