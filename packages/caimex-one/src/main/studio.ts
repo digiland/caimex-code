@@ -1,5 +1,16 @@
-import { copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, watch, writeFileSync } from "node:fs"
-import { homedir } from "node:os"
+import {
+  copyFileSync,
+  createReadStream,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  watch,
+  writeFileSync,
+} from "node:fs"
+import { homedir, tmpdir } from "node:os"
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve } from "node:path"
 import { Readable } from "node:stream"
 import { pathToFileURL } from "node:url"
@@ -30,7 +41,33 @@ const inside = (path: string, root: string) => {
   const rel = relative(root, path)
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))
 }
-const servable = (path: string) => [...allowed].some((root) => inside(path, root))
+// Real paths on both sides: a symlink inside an allowed folder must not reach outside it.
+const real = (path: string) => {
+  try {
+    return realpathSync(path)
+  } catch {
+    return resolve(path)
+  }
+}
+const servable = (path: string) => {
+  const target = real(path)
+  return [...allowed].some((root) => inside(target, root))
+}
+// What may be allowed at all: a folder or file in the person's home, an external drive
+// (/Volumes) or the temp folder (where the service saves what it makes), never home
+// itself or a system folder. The
+// window asks for folders as threads open; this is the backstop if it ever asks wrongly.
+const allowable = (path: string) => {
+  const target = real(path)
+  const home = real(homedir())
+  const roots = [home, real(tmpdir()), "/private/tmp", "/tmp", "/private/var/folders", "/Volumes"]
+  return target !== home && roots.some((root) => target !== root && inside(target, root))
+}
+const allow = (path: string) => {
+  if (!allowable(path)) return false
+  allowed.add(real(path))
+  return true
+}
 
 // Registered before the app is ready (see index.ts).
 export const previewScheme = {
@@ -147,6 +184,15 @@ export function servePreview() {
     // A design may pull fonts and pictures from the web, but it can't phone home with
     // forms or open windows; the iframe's sandbox keeps it away from the app itself.
     headers.set("cache-control", "no-store")
+    // A design is the agent's HTML, and every preview://file page shares one origin with
+    // every allowed folder. Shown in the app it sits in a sandboxed frame, but exported it
+    // loads as a page of its own; either way it may draw with web fonts and pictures but
+    // may not read other files (fetch, frames, workers) or send anything out (forms).
+    if (/\.(html?|svg)$/i.test(path))
+      headers.set(
+        "content-security-policy",
+        "connect-src 'none'; form-action 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'",
+      )
     return new Response(response.body, { status: response.status, headers })
   })
 }
@@ -286,8 +332,7 @@ export function registerStudio() {
   })
   ipcMain.handle("preview:allow", (_event, directory: unknown) => {
     if (typeof directory !== "string" || !isAbsolute(directory) || !existsSync(directory)) return false
-    allowed.add(resolve(directory))
-    return true
+    return allow(directory)
   })
 
   // Generated images land in the thread's own folder, under images/, named for what
@@ -302,7 +347,7 @@ export function registerStudio() {
     if (!Array.isArray(images)) throw new Error("No images")
     const folder = join(directory, "images")
     mkdirSync(folder, { recursive: true })
-    allowed.add(resolve(directory))
+    allow(directory)
     const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14)
     return images.map((image, index) => {
       if (typeof image.data !== "string") throw new Error("Bad image")
@@ -323,7 +368,7 @@ export function registerStudio() {
     const path = join(directory, name)
     mkdirSync(dirname(path), { recursive: true })
     writeFileSync(path, text)
-    allowed.add(resolve(directory))
+    allow(directory)
     return path
   })
 
@@ -369,8 +414,7 @@ export function registerStudio() {
   ipcMain.handle("studio:allowImage", (_event, path: unknown) => {
     if (typeof path !== "string" || !isAbsolute(path) || !MEDIA.test(path)) return false
     if (!existsSync(path)) return false
-    allowed.add(resolve(path))
-    return true
+    return allow(path)
   })
 
   // A chat's pictures belong in its folder (images/), where Made, Artifacts and the
@@ -381,7 +425,7 @@ export function registerStudio() {
     if (typeof directory !== "string" || !isAbsolute(directory) || !existsSync(directory)) throw new Error("No folder")
     if (typeof path !== "string" || !isAbsolute(path) || !MEDIA.test(path) || !existsSync(path))
       throw new Error("No picture")
-    allowed.add(resolve(directory))
+    allow(directory)
     if (inside(resolve(path), resolve(directory))) return path
     const folder = join(directory, VIDEO.test(path) ? "videos" : "images")
     mkdirSync(folder, { recursive: true })

@@ -133,8 +133,21 @@ function createWindow() {
     if (/^https?:\/\//.test(url)) void shell.openExternal(url)
     return { action: "deny" }
   })
-  if (process.env.ELECTRON_RENDERER_URL) void window.loadURL(process.env.ELECTRON_RENDERER_URL)
-  else void window.loadURL(`${RENDERER.scheme}://${RENDERER.host}/index.html`)
+  // The window only ever shows the app. A link or a script that tries to take the whole
+  // window somewhere else opens in the browser instead (web pages) or goes nowhere.
+  const home = process.env.ELECTRON_RENDERER_URL ?? `${RENDERER.scheme}://${RENDERER.host}/index.html`
+  // Scheme and host, not URL.origin: a custom scheme's origin is the string "null".
+  const where = (url: string) => {
+    const parsed = new URL(url)
+    return `${parsed.protocol}//${parsed.host}`
+  }
+  const origin = where(home)
+  window.webContents.on("will-navigate", (event, url) => {
+    if (where(url) === origin) return
+    event.preventDefault()
+    if (/^https?:\/\//.test(url)) void shell.openExternal(url)
+  })
+  void window.loadURL(home)
 }
 
 function focusWindow() {
