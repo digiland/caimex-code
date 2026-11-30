@@ -69,10 +69,20 @@ export async function connect(): Promise<Connection> {
   if (!existsSync(path))
     return {
       ok: false,
-      error: `Daemon binary not found at ${path}. Install the Caimex CLI, or set CAIMEX_CLI_PATH to it.`,
+      error: app.isPackaged
+        ? "The Caimex service that comes with Caimex One is missing. Reinstall Caimex One to get it back."
+        : `Daemon binary not found at ${path}. Install the Caimex CLI, or set CAIMEX_CLI_PATH to it.`,
     }
   try {
-    const url = (await run(path, ["service", "start"])).split(/\s+/).find((part) => part.startsWith("http"))
+    // Join a service that is already running, whichever copy started it (the CLI, Caimex
+    // Code, an older or newer release). `service start` replaces a running service whose
+    // version differs from this binary's, which would stop everyone's work in progress;
+    // `service status` only looks, and answers "stopped" when there is none.
+    const running = (await run(path, ["service", "status"]).catch(() => ""))
+      .split(/\s+/)
+      .find((part) => part.startsWith("http"))
+    const url =
+      running ?? (await run(path, ["service", "start"])).split(/\s+/).find((part) => part.startsWith("http"))
     if (!url) throw new Error("`service start` did not print a URL")
     return { ok: true, url: url.replace(/\/$/, ""), username: "opencode", password: await password(path) }
   } catch (error) {
