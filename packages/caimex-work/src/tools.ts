@@ -5,6 +5,7 @@ import { extname, join, resolve } from "node:path"
 import { promisify } from "node:util"
 import type { Plugin } from "@opencode/plugin"
 import { extractText, getDocumentProxy } from "unpdf"
+import { keychainRead } from "./keychain"
 import { learnedSkillsDir, memoryTool } from "./memory"
 import { lspTools } from "./lsp"
 import { searchConversations } from "./recall"
@@ -163,8 +164,8 @@ const readDocument: ToolSpec = {
 
 // ---------------------------------------------------------------------------
 // http_request: call any HTTP API. Secrets are written as {{secret:NAME}} and filled in
-// here, from ~/.config/caimex/secrets.json or CAIMEX_SECRET_NAME in the daemon's
-// environment, so keys never pass through the conversation.
+// here, from the macOS keychain (keychain.ts), ~/.config/caimex/secrets.json or
+// CAIMEX_SECRET_NAME in the daemon's environment, so keys never pass through the conversation.
 
 const configDir = () => join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "caimex")
 const secretsFile = () => join(configDir(), "secrets.json")
@@ -183,6 +184,8 @@ function writableHosts() {
 function secret(name: string) {
   const fromEnv = process.env[`CAIMEX_SECRET_${name}`]
   if (fromEnv) return fromEnv
+  const fromKeychain = keychainRead(name)
+  if (fromKeychain) return fromKeychain
   try {
     const value = (JSON.parse(readFileSync(secretsFile(), "utf8")) as Record<string, unknown>)[name]
     if (typeof value === "string") return value
@@ -273,12 +276,15 @@ const httpRequest: ToolSpec = {
 // ---------------------------------------------------------------------------
 // ask_secret: when a task needs a key, token or password, ask for it without it ever
 // passing through the conversation. Caimex One shows a card with a password field while
-// this tool waits; the value goes straight into secrets.json (mode 600), where
-// http_request fills in {{secret:NAME}}. The model only ever learns the name.
+// this tool waits; the value goes straight into the macOS keychain (secrets.json, mode
+// 600, elsewhere), where http_request fills in {{secret:NAME}}. The model only ever
+// learns the name. The app drops a "<NAME>.saved" marker (no value) so the wait sees it.
 
 const SECRET_NAME = /^[A-Z][A-Z0-9_]{1,63}$/
 const declinedFile = (name: string) => join(configDir(), "secret-requests", `${name}.declined`)
+const savedFile = (name: string) => join(configDir(), "secret-requests", `${name}.saved`)
 const hasSecret = (name: string) => {
+  if (keychainRead(name)) return true
   try {
     return typeof (JSON.parse(readFileSync(secretsFile(), "utf8")) as Record<string, unknown>)[name] === "string"
   } catch {
@@ -307,8 +313,9 @@ const askSecret: ToolSpec = {
       return `A secret named ${name} is already saved. Use it as {{secret:${name}}}.`
     const { rmSync } = await import("node:fs")
     rmSync(declinedFile(name), { force: true })
+    rmSync(savedFile(name), { force: true })
     const wasThere = hasSecret(name)
-    const before = wasThere ? statSync(secretsFile()).mtimeMs : 0
+    const before = wasThere && existsSync(secretsFile()) ? statSync(secretsFile()).mtimeMs : 0
     const deadline = Date.now() + 15 * 60 * 1000
     while (Date.now() < deadline) {
       await new Promise((done) => setTimeout(done, 700))
@@ -316,7 +323,16 @@ const askSecret: ToolSpec = {
         rmSync(declinedFile(name), { force: true })
         return `The person declined to give ${name}. Don't ask again in this task; carry on without it or explain what can't be done.`
       }
-      if (hasSecret(name) && (!wasThere || statSync(secretsFile()).mtimeMs > before))
+      if (existsSync(savedFile(name))) {
+        rmSync(savedFile(name), { force: true })
+        return `Saved. Use it as {{secret:${name}}} in http_request; you will never see the value.`
+      }
+      // An older Caimex One writes secrets.json and leaves no marker.
+      if (
+        existsSync(secretsFile()) &&
+        statSync(secretsFile()).mtimeMs > before &&
+        hasSecret(name)
+      )
         return `Saved. Use it as {{secret:${name}}} in http_request; you will never see the value.`
     }
     return `No answer after 15 minutes. Ask again later if it's still needed.`

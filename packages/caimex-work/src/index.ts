@@ -6,6 +6,8 @@ import { registerGuard } from "./guard"
 import { registerSwitches } from "./switches"
 import { registerUnattended } from "./unattended"
 import { registerLearning } from "./learn"
+import { migrateSecretsFile } from "./keychain"
+import { homedir } from "node:os"
 import { registerMemory } from "./memory"
 import { learnedSkillsDir, registerTools } from "./tools"
 
@@ -225,6 +227,12 @@ function readSkills(directory: string): SkillFile[] {
 export default Plugin.define({
   id: "caimex-work",
   async setup(ctx) {
+    // Plaintext secrets an older Caimex One saved move into the macOS keychain (keychain.ts).
+    try {
+      migrateSecretsFile(join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "caimex", "secrets.json"))
+    } catch {
+      // the keychain is locked or unavailable: the file keeps working
+    }
     await ctx.agent.transform((editor) => {
       for (const agent of AGENTS)
         editor.update(agent.id, (item) => {
