@@ -1,5 +1,5 @@
-// Keeps an installed app current from the GitHub releases the CLI ships in (the feed is
-// `publish` in electron-builder.config.ts). An update downloads in the background and
+// Keeps an installed app current from Caimex One's own GitHub releases (the feed is
+// `publish` in electron-builder.config.ts, digiland/caimex-one; never Caimex Code's). An update downloads in the background and
 // installs when the app quits; the window offers to restart for it sooner.
 //
 // Only a packaged, signed app can update itself (macOS checks the new copy's signature

@@ -46,7 +46,11 @@ const config: Configuration = {
   // The daemon, one per platform and architecture (${os} and ${arch} pick the one
   // matching the build), and the plugins every platform shares.
   extraResources: [{ from: "resources/plugins", to: "." }],
-  publish: { provider: "github", owner: "digiland", repo: "caimex-code", releaseType: "release" },
+  // Its own feed. Caimex Code publishes latest-mac.yml to digiland/caimex-code; sharing
+  // that repo would make each app download the other's update (a 0.x One sees Code's 2.x
+  // as newer) and each release overwrite the other's feed. The address is baked into every
+  // installed copy, so it must be right before the first build ships.
+  publish: { provider: "github", owner: "digiland", repo: "caimex-one", releaseType: "release" },
   afterPack: async (context) => {
     const resources = context.packager.getResourcesDir(context.appOutDir)
     const cli = context.electronPlatformName === "win32" ? "caimex-cli.exe" : "caimex-cli"
