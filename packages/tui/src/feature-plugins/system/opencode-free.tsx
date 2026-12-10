@@ -23,7 +23,7 @@ export default Plugin.define({
       const result = await context.client.experimental.flag.get()
       return result.data[FLAG] === true
     }
-    const set = (value: boolean) => context.client.experimental.config.update({ opencode_free_models: value || null })
+    const set = (value: boolean) => context.client.experimental.config.update({ experimental: { opencode_free_models: value || null } })
 
     const run = async () => {
       try {
