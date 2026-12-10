@@ -59,7 +59,9 @@ export function NewSessionView(props: {
   // is an "opencode" letter game with a brick breaker; it is left out.)
   const mood = () => {
     if (props.composer.state.drag === "active") return "surprised" as const
+
     if (props.composer.value().trim() || props.composer.attachments().length > 0) return "thinking" as const
+
     return "idle" as const
   }
 

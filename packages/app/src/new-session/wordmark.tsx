@@ -13,33 +13,45 @@ export type RobotReaction = { face: RobotFace; at: number; ms?: number }
 export function useRobotFace(mood: () => RobotFace, reaction?: () => RobotReaction | undefined) {
   const [passing, setPassing] = createSignal<RobotFace>()
   const timers = new Set<ReturnType<typeof setTimeout>>()
+
   const show = (face: RobotFace, ms: number) => {
     setPassing(face)
+
     const timer = setTimeout(() => {
       timers.delete(timer)
       setPassing(undefined)
     }, ms)
+
     timers.add(timer)
   }
+
   let tick = 0
+
   const loop = setInterval(() => {
     tick += 1
+
     if (mood() !== "idle") return show("blink", 150)
+
     if (tick % 7 === 0) return show("happy", 1400)
+
     if (tick % 11 === 0) return show("wink", 700)
+
     if (tick % 13 === 0) return show("thinking", 1600)
     show("blink", 150)
   }, 3200)
+
   if (reaction) createEffect(on(reaction, (next) => next && show(next.face, next.ms ?? 2500), { defer: true }))
   onCleanup(() => {
     clearInterval(loop)
     timers.forEach(clearTimeout)
   })
+
   return { face: () => passing() ?? mood(), poke: () => show("surprised", 900) }
 }
 
 export function NewSessionWordmark(props: { mood?: RobotFace }) {
   const robot = useRobotFace(() => props.mood ?? "idle")
+
   return (
     <div
       data-component="new-session-wordmark"

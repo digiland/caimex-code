@@ -12,20 +12,27 @@ export function SessionRobot(props: { session: SessionModel }) {
   const data = () => props.session.shared.data
   const id = () => props.session.identity.sessionID()
   const running = () => props.session.data.working()
+
   const waiting = () => {
     const sessionID = id()
+
     if (!sessionID) return false
+
     return (
       (data().session.permission.list(sessionID) ?? []).length > 0 ||
       (data().session.form.list(sessionID) ?? []).length > 0
     )
   }
+
   const outcome = createMemo(() => {
     const last = props.session.history.messages().findLast((message) => message.type === "idle")
+
     return last?.type === "idle" ? last.outcome : undefined
   })
+
   const mood = (): RobotFace =>
     waiting() ? "surprised" : running() ? "thinking" : outcome() === "failed" ? "sad" : "idle"
+
   const [reaction, setReaction] = createSignal<RobotReaction>()
   createEffect(
     on(running, (now, before) => {
@@ -33,6 +40,7 @@ export function SessionRobot(props: { session: SessionModel }) {
     }),
   )
   const robot = useRobotFace(mood, reaction)
+
   const label = () =>
     waiting() ? "Needs your answer" : running() ? "Working" : outcome() === "failed" ? "The last turn failed" : "Ready"
 

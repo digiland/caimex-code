@@ -237,6 +237,7 @@ export function getConfig() {
   const base = getBase(appId)
   const names = { dev: "Caimex Desktop Dev", beta: "Caimex Desktop Beta", prod: "Caimex Desktop" } as const
   const packages = { dev: "caimex-desktop-dev", beta: "caimex-desktop-beta", prod: "caimex-desktop" } as const
+
   return {
     ...base,
     appId,

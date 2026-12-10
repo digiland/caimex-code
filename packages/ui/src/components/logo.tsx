@@ -91,13 +91,17 @@ const pixels = {
 } as const
 
 export type Glyph = keyof typeof pixels
+
 export const word: Glyph[] = ["C", "A", "I", "M", "E", "x"]
+
 export const glyphWidth = (letter: Glyph) => pixels[letter][0].length
+
 /** Where each letter of `word` starts. */
 export const offsets = word.reduce<number[]>(
   (xs, _, index) => [...xs, index === 0 ? 0 : xs[index - 1] + glyphWidth(word[index - 1]) + 2],
   [],
 )
+
 export const wordWidth = offsets[offsets.length - 1] + glyphWidth("x")
 
 /** One letter as a path: each run of ink in a row becomes a rectangle, starting at `x`. */
@@ -111,6 +115,7 @@ export function glyphPath(letter: Glyph, x = 0) {
 
 export const Logo = (props: { class?: string }) => {
   const id = createUniqueId()
+
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
@@ -118,7 +123,7 @@ export const Logo = (props: { class?: string }) => {
       fill="none"
       role="img"
       aria-label="CAIMEx"
-      shape-rendering="crispEdges"
+      style={{ "shape-rendering": "crispEdges" }}
       classList={{ [props.class ?? ""]: !!props.class }}
     >
       <defs>
@@ -174,6 +179,7 @@ const faceParts: Record<RobotFace, { eyes: [keyof typeof eye, keyof typeof eye];
  */
 export const Robot = (props: { class?: string; face?: RobotFace }) => {
   const parts = () => faceParts[props.face ?? "idle"]
+
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"

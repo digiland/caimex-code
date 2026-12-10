@@ -113,6 +113,7 @@ async function copyCliToResources(pkg: string, dest: string) {
   const names = cli.os === "win32" ? ["caimex.exe", "opencode.exe"] : ["caimex", "opencode"]
   const binaries = names.map((name) => join(pkg, "bin", name))
   const binary = (await Promise.all(binaries.map((file) => Bun.file(file).exists()))).indexOf(true)
+
   if (binary < 0) throw new Error(`No CLI binary in ${pkg}/bin`)
   await copyFile(binaries[binary], dest)
   await prepareCli(dest)

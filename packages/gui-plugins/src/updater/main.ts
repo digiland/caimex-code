@@ -13,6 +13,7 @@ const setup: Plugin.MainSetup = async (ctx) => {
   const lifecycle = builtin.lifecycle
   // Caimex Desktop: no update server yet, and upstream's would replace this build with
   // stock OpenCode. Upstream: `build.packaged && existsSync(join(process.resourcesPath, "app-update.yml"))`.
+  // SAFETY: widened on purpose, so the code below still typechecks as upstream's while it stays off.
   const enabled = false as boolean
   // Holds no resources, so it needs no cleanup.
   const context = logContext(ctx.log.write)

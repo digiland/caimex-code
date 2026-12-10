@@ -8,6 +8,7 @@ const target = word
 
 // A slot only cycles through letters no wider than its own, so the scramble never overlaps a neighbour.
 const choices = target.map((letter) => word.filter((other) => glyphWidth(other) <= glyphWidth(letter)))
+
 const pick = (index: number) => choices[index][Math.floor(Math.random() * choices[index].length)]
 
 export function AnimatedWordmark(props: { active: boolean }) {
@@ -53,7 +54,7 @@ export function AnimatedWordmark(props: { active: boolean }) {
     <svg
       class="settings-about-wordmark"
       viewBox={`0 0 ${wordWidth} 10`}
-      shape-rendering="crispEdges"
+      style={{ "shape-rendering": "crispEdges" }}
       aria-hidden="true"
     >
       <For each={state.letters}>

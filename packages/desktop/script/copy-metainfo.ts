@@ -6,7 +6,9 @@ const channel = arg === "dev" || arg === "beta" || arg === "prod" ? arg : resolv
 
 // Caimex Desktop: kept in step with APP_IDS in electron-builder.config.ts.
 const appId = channel === "prod" ? "zw.co.econetai.caimexdesktop" : `zw.co.econetai.caimexdesktop.${channel}`
+
 const productName = channel === "prod" ? "Caimex Desktop" : `Caimex Desktop ${channel.charAt(0).toUpperCase() + channel.slice(1)}`
+
 const summary = `Open source AI coding agent${channel !== "prod" ? ` (${channel})` : ""}`
 
 const xml = `<?xml version="1.0" encoding="UTF-8"?>

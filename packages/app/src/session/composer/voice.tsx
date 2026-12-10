@@ -1,6 +1,7 @@
 import { CaimexVoice } from "@caimex/voice/rpc"
 import { Button } from "@opencode/ui/button"
 import { Tooltip } from "@opencode/ui/tooltip"
+import { Option, Predicate, Schema } from "effect"
 import { createSignal, onCleanup, Show } from "solid-js"
 import { useServerSDK } from "@/runtime/server/client"
 import { useWorkspaceLocation } from "@/workspaces/location"
@@ -13,19 +14,26 @@ import { useWorkspaceLocation } from "@/workspaces/location"
 type Phase = "off" | "starting" | "listening" | "transcribing" | "thinking" | "speaking"
 
 const SAMPLE_RATE = 16_000
+
 // Loudness (RMS) that counts as speech, how long a pause ends a turn, and bounds.
 const SPEECH_LEVEL = 0.018
+
 const BARGE_IN_LEVEL = 0.05
+
 const END_OF_TURN_MS = 900
+
 const MIN_SPEECH_MS = 350
+
 const MAX_TURN_MS = 30_000
 
 function wav(samples: Float32Array, rate: number) {
   const buffer = new ArrayBuffer(44 + samples.length * 2)
   const view = new DataView(buffer)
+
   const text = (offset: number, value: string) => {
     for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i))
   }
+
   text(0, "RIFF")
   view.setUint32(4, 36 + samples.length * 2, true)
   text(8, "WAVE")
@@ -39,28 +47,41 @@ function wav(samples: Float32Array, rate: number) {
   view.setUint16(34, 16, true)
   text(36, "data")
   view.setUint32(40, samples.length * 2, true)
+
   for (let i = 0; i < samples.length; i++) {
     const s = Math.max(-1, Math.min(1, samples[i]))
     view.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true)
   }
+
   return new Uint8Array(buffer)
 }
 
 // RPC failures arrive as plain objects ({ type, message, data }), not Errors.
+const RpcFailure = Schema.Struct({
+  message: Schema.optional(Schema.String),
+  data: Schema.optional(
+    Schema.Struct({ reason: Schema.optional(Schema.String), message: Schema.optional(Schema.String) }),
+  ),
+})
+
+const decodeRpcFailure = Schema.decodeUnknownOption(RpcFailure)
+
 function describe(cause: unknown): string {
   if (cause instanceof Error) return cause.message
-  if (cause && typeof cause === "object") {
-    const value = cause as { message?: unknown; data?: { reason?: unknown; message?: unknown } }
-    const text = value.data?.reason ?? value.data?.message ?? value.message
-    if (typeof text === "string" && text) return text
-    return JSON.stringify(cause)
-  }
-  return String(cause)
+
+  const failure = Option.getOrUndefined(decodeRpcFailure(cause))
+  const text = failure?.data?.reason || failure?.data?.message || failure?.message
+
+  if (text) return text
+
+  return Predicate.isObject(cause) ? JSON.stringify(cause) : String(cause)
 }
 
 function base64(bytes: Uint8Array) {
   let binary = ""
+
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+
   return btoa(binary)
 }
 
@@ -98,7 +119,9 @@ export function VoiceControl(props: { sessionID: string }) {
 
   const level = (samples: Float32Array) => {
     let sum = 0
+
     for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i]
+
     return Math.sqrt(sum / samples.length)
   }
 
@@ -112,6 +135,7 @@ export function VoiceControl(props: { sessionID: string }) {
     if (!text.trim() || phase() === "off") return
     setPhase("speaking")
     const result = await rpc().speak({ text }, options())
+
     if (phase() !== "speaking") return
     await new Promise<void>((resolve) => {
       const audio = new Audio(`data:${result.mime};base64,${result.audio}`)
@@ -120,6 +144,7 @@ export function VoiceControl(props: { sessionID: string }) {
       void audio.play().catch(() => resolve())
     })
     player = undefined
+
     if (phase() === "speaking") setPhase("listening")
   }
 
@@ -127,10 +152,12 @@ export function VoiceControl(props: { sessionID: string }) {
   const drain = async () => {
     if (busy) return
     busy = true
+
     try {
       while (spoken.length && phase() === "listening" && chunks.length === 0) await play(spoken.shift()!)
     } catch (cause) {
       setError(describe(cause))
+
       if (phase() === "speaking") setPhase("listening")
     } finally {
       busy = false
@@ -140,24 +167,31 @@ export function VoiceControl(props: { sessionID: string }) {
   const finishTurn = async () => {
     const samples = new Float32Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0))
     let offset = 0
+
     for (const chunk of chunks) {
       samples.set(chunk, offset)
       offset += chunk.length
     }
+
     chunks = []
     busy = true
+
     try {
       setPhase("transcribing")
       const { text } = await rpc().transcribe({ audio: base64(wav(samples, SAMPLE_RATE)), mime: "audio/wav" }, options())
+
       if (phase() === "off") return
+
       if (!text.trim()) return setPhase("listening")
       setHeard(text)
       setPhase("thinking")
       const { reply } = await rpc().turn({ sessionID: props.sessionID, text }, options())
+
       if (phase() === "off") return
       await play(reply)
     } catch (cause) {
       setError(describe(cause))
+
       if (phase() !== "off") setPhase("listening")
     } finally {
       busy = false
@@ -169,10 +203,12 @@ export function VoiceControl(props: { sessionID: string }) {
     const samples = new Float32Array(event.inputBuffer.getChannelData(0))
     const now = performance.now()
     const loud = level(samples)
+
     // Talking over a reply stops it and starts a new turn.
     if (phase() === "speaking") {
       if (loud > BARGE_IN_LEVEL) {
         loudSince ||= now
+
         if (now - loudSince > 250) {
           stopPlayback()
           setPhase("listening")
@@ -181,16 +217,21 @@ export function VoiceControl(props: { sessionID: string }) {
           chunks = [samples]
         }
       } else loudSince = 0
+
       return
     }
+
     if (phase() !== "listening") return
+
     if (loud > SPEECH_LEVEL) {
       if (chunks.length === 0) speechStart = now
       lastSpeech = now
     }
+
     if (chunks.length === 0 && loud <= SPEECH_LEVEL) return
     chunks.push(samples)
     const long = now - speechStart > MAX_TURN_MS
+
     if ((now - lastSpeech > END_OF_TURN_MS || long) && lastSpeech - speechStart > MIN_SPEECH_MS) void finishTurn()
     else if (now - lastSpeech > END_OF_TURN_MS) chunks = [] // a short noise, not speech
   }
@@ -217,6 +258,7 @@ export function VoiceControl(props: { sessionID: string }) {
     setError(undefined)
     setHeard(undefined)
     setPhase("starting")
+
     try {
       await rpc().start({ sessionID: props.sessionID }, options())
       stream = await navigator.mediaDevices.getUserMedia({
@@ -248,6 +290,7 @@ export function VoiceControl(props: { sessionID: string }) {
   onCleanup(() => void stop())
 
   const active = () => phase() !== "off"
+
   return (
     <div class="flex min-w-0 items-center gap-1.5">
       <Tooltip
