@@ -93,8 +93,15 @@ type Loaded = {
  * A plugin's `./gui-experimental` bundle as main read it, evaluated once per revision; a failed evaluation fails its
  * activation.
  */
+// Caimex Desktop: the bundle this Electron host can run. Upstream's server now describes a GUI part as a folder
+// and a plugin.toml manifest for its Rust desktop, so a bundle without the evaluated `code` is reported unsupported.
+type ElectronBundle = PluginGuiBundle & { readonly code: string }
+
+const runsHere = (bundle: PluginGuiBundle): bundle is ElectronBundle =>
+  "code" in bundle && typeof bundle.code === "string"
+
 type ListedPlugin = {
-  readonly bundle: PluginGuiBundle
+  readonly bundle: ElectronBundle
   readonly loaded:
     | { readonly ok: true; readonly value: Awaited<ReturnType<typeof evaluateMain>> }
     | { readonly ok: false; readonly cause: unknown }
@@ -623,6 +630,8 @@ export function createHost(input: {
     if (previous?.bundle.revision === bundle.revision) return [id, previous] as const
 
     if (skipped.get(id) === bundle.revision) return void parts.unsupported.add(id)
+
+    if (!runsHere(bundle)) return void parts.unsupported.add(id)
 
     // A listing that was cancelled, timed out or outlived the app evaluates nothing more.
     if (signal.aborted || quitting()) return undefined

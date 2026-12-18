@@ -41,7 +41,7 @@ it.live("reports full_codemode on by default in dev builds", () =>
         mcp_apps: true,
         env_secrets: false,
         sidebar_multi_select: true,
-        go_notices: true,
+        no_project: true,
         opencode_free_models: false,
       },
     })
@@ -56,7 +56,7 @@ it.live("reports full_codemode off by default in releases", () =>
       mcp_apps: false,
       env_secrets: false,
       sidebar_multi_select: false,
-      go_notices: false,
+      no_project: false,
       opencode_free_models: false,
     })
   }),
@@ -71,7 +71,7 @@ it.live("follows the project's opencode.json", () =>
       mcp_apps: false,
       env_secrets: false,
       sidebar_multi_select: false,
-      go_notices: false,
+      no_project: false,
       opencode_free_models: false,
     })
     expect(off.body.data).toEqual({
@@ -79,7 +79,7 @@ it.live("follows the project's opencode.json", () =>
       mcp_apps: true,
       env_secrets: false,
       sidebar_multi_select: true,
-      go_notices: true,
+      no_project: true,
       opencode_free_models: false,
     })
   }),
@@ -98,7 +98,7 @@ it.live("lets OPENCODE_FLAGS override config", () =>
       mcp_apps: false,
       env_secrets: false,
       sidebar_multi_select: false,
-      go_notices: false,
+      no_project: false,
       opencode_free_models: false,
     })
     expect(off.body.data).toEqual({
@@ -106,7 +106,7 @@ it.live("lets OPENCODE_FLAGS override config", () =>
       mcp_apps: true,
       env_secrets: false,
       sidebar_multi_select: true,
-      go_notices: true,
+      no_project: true,
       opencode_free_models: false,
     })
   }),
@@ -120,8 +120,8 @@ it.live("only reports allowlisted flags", () =>
       "mcp_apps",
       "env_secrets",
       "sidebar_multi_select",
-      "go_notices",
-      // Caimex: reported for /opencode-free, and left off by \`all\`.
+      "no_project",
+      // Caimex: reported for /opencode-free, and left off by `all`.
       "opencode_free_models",
     ])
   }),

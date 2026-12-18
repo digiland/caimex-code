@@ -69,8 +69,9 @@ const targets =
     : singleFlag
       ? allTargets.filter((item) => {
           if (item.os !== process.platform || item.arch !== process.arch) return false
-          if (item.avx2 === false) return baselineFlag
-          return item.abi === undefined
+          if (item.abi !== undefined) return false
+          if (item.arch === "arm64") return true
+          return baselineFlag ? item.avx2 === false : item.avx2 !== false
         })
       : allTargets
 if (!targets.length) throw new Error(`Unknown build target: ${requestedTarget}`)
@@ -260,7 +261,13 @@ export default { path: file, sha256: ${JSON.stringify(ripgrep.sha256)} }`
   }
   verifySimulationGraph(simulationInputs)
   // Caimex: the binary is written as `command` (see outfile above), not upstream's `opencode`.
-  await NativeArch.verify(path.join(outdir, name, "bin", item.os === "win32" ? `${command}.exe` : command), item.arch)
+  const executableName = item.os === "win32" ? `${command}.exe` : command
+  const binDir = path.join(outdir, name, "bin")
+  // Bun writes external chunk *.map files alongside the compiled binary when splitting + sourcemap are enabled on dev.
+  for (const file of new Bun.Glob("*.map").scanSync({ cwd: binDir })) {
+    await rm(path.join(binDir, file), { force: true })
+  }
+  await NativeArch.verify(path.join(binDir, executableName), item.arch)
 
   await Bun.write(
     path.join(outdir, name, "package.json"),
@@ -272,6 +279,7 @@ export default { path: file, sha256: ${JSON.stringify(ripgrep.sha256)} }`
         repository: { type: "git", url: "git+https://github.com/anomalyco/opencode.git" },
         os: [item.os],
         cpu: [item.arch],
+        files: [`bin/${executableName}`],
       },
       null,
       2,

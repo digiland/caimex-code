@@ -1858,11 +1858,15 @@ test("free usage limit offers OpenCode Go once per 24h, transitions Subscribe to
     variants: [],
     time: { released: 2 },
   }
+  // Go's catalog lists this one first, and Console serves it only to workspaces that allow Global regions, which
+  // onboarding never assumes.
+  const globalOnlyGoModel = { ...goModel, id: "deepseek-v4-pro", name: "DeepSeek V4 Pro" }
   const error = {
     type: "provider.free-limit",
     message: "Free usage limit reached.",
     status: 429,
-    retryAfterMs: 3_600_000,
+    // Console jitters a free-tier retry-after (3600-4500 s), so it is no reset time.
+    retryAfterMs: 3_700_000,
   }
   let authorized = false
   let releaseOAuth!: () => void
@@ -1895,7 +1899,7 @@ test("free usage limit offers OpenCode Go once per 24h, transitions Subscribe to
       if (url.pathname === "/api/model")
         return json({
           location,
-          data: authorized ? [goModel, freeModel] : [freeModel],
+          data: authorized ? [globalOnlyGoModel, goModel, freeModel] : [freeModel],
         })
       if (url.pathname === "/api/integration")
         return json({
@@ -2017,6 +2021,8 @@ test("free usage limit offers OpenCode Go once per 24h, transitions Subscribe to
   expect(upsell).toContain("don't show again")
   expect(upsell).toContain("dismiss")
   expect(upsell).toContain("subscribe")
+  expect(upsell).toContain("You've used today's free messages.")
+  expect(upsell).not.toContain("Resets at")
   expect(upsell).not.toContain("Connect OpenCode Go")
   expect(upsell).not.toContain("Session failed")
   // Dismiss closes the modal, leaves the muted notice, and restores focus to the composer.
@@ -2024,7 +2030,8 @@ test("free usage limit offers OpenCode Go once per 24h, transitions Subscribe to
   setup.mockInput.pressEnter()
   await setup.waitForFrame((frame) => !frame.includes("Free limit reached"))
   const frame = setup.captureCharFrame()
-  expect(frame).toContain("You've used today's free messages. They reset at")
+  expect(frame).toContain("You've used today's free messages.")
+  expect(frame).not.toContain("reset at")
   expect(frame).toContain("Upgrade to OpenCode Go → /connect · Switch model → /models")
   expect(frame).not.toContain("Error:")
   expect(frame).not.toContain("Session failed")
@@ -2032,24 +2039,10 @@ test("free usage limit offers OpenCode Go once per 24h, transitions Subscribe to
   await setup.waitForFrame((frame) => frame.split("Refactor the parser").length === 3)
   expect(setup.captureCharFrame().split("Queued follow-up").length).toBe(2)
 
-  // Clear the composer (which also verifies composer focus was restored after Dismiss): a duplicate event does not re-restore.
+  // Clear the composer, which also verifies composer focus was restored after Dismiss.
   await Bun.sleep(10)
   setup.mockInput.pressKey("c", { ctrl: true })
   await setup.waitForFrame((frame) => frame.split("Refactor the parser").length === 2)
-  setup.events.emit({
-    id: "evt_free_limit_dup",
-    created: baseNow,
-    type: "session.step.failed",
-    durable: { aggregateID: session.id, seq: 3, version: 1 },
-    data: {
-      sessionID: session.id,
-      assistantMessageID: "msg_free_assistant",
-      error: { ...error, retryAfterMs: undefined },
-    },
-  })
-  await setup.waitForFrame((frame) => !frame.includes("They reset at"))
-  expect(setup.captureCharFrame().split("Refactor the parser").length).toBe(2)
-
   // Just before 24h (86_400_000 - 1 ms) with an empty composer: recalls the next turn's prompt without reopening Free limit reached.
   currentNow = baseNow + 86_400_000 - 1
   setup.events.emit({
@@ -2112,6 +2105,7 @@ test("free usage limit offers OpenCode Go once per 24h, transitions Subscribe to
   releaseOAuth()
   await promptResent.promise
   await setup.waitForFrame((frame) => !frame.includes("GOGO-1234") && frame.includes("GLM-5 Go"))
+  // The catalog lists a model that needs Global regions first, so Subscribe selects the next Go model it can use.
   expect(switchedModels).toEqual([{ model: { providerID: "opencode-go", id: "glm-5-go" } }])
   expect(resentPrompts).toHaveLength(1)
   expect(resentPrompts[0]).toMatchObject({
@@ -2539,7 +2533,7 @@ test("free usage limit Subscribe handles mid-auth/mid-sync Escape, sync failure,
     durable: { aggregateID: session.id, seq: 1, version: 1 },
     data: { sessionID: session.id, assistantMessageID: "msg_free_assistant_3", error },
   })
-  await restarted.waitForFrame((frame) => frame.includes("You've used today's free messages. They reset at"))
+  await restarted.waitForFrame((frame) => frame.includes("You've used today's free messages."))
   await Bun.sleep(30)
   await restarted.renderOnce()
   expect(restarted.captureCharFrame()).not.toContain("Free limit reached")
@@ -2627,8 +2621,8 @@ test("free usage limit claims suppression atomically across two TUI instances an
   first.events.emit(event)
   second.events.emit(event)
   await Promise.all([
-    first.waitForFrame((frame) => frame.includes("You've used today's free messages. They reset at")),
-    second.waitForFrame((frame) => frame.includes("You've used today's free messages. They reset at")),
+    first.waitForFrame((frame) => frame.includes("You've used today's free messages.")),
+    second.waitForFrame((frame) => frame.includes("You've used today's free messages.")),
   ])
   await first.waitForFrame(
     () =>
@@ -2656,7 +2650,7 @@ test("free usage limit claims suppression atomically across two TUI instances an
   await typing.mockInput.typeText("Draft in progress")
   await typing.waitForFrame((frame) => frame.includes("Draft in progress"))
   typing.events.emit(event)
-  await typing.waitForFrame((frame) => frame.includes("You've used today's free messages. They reset at"))
+  await typing.waitForFrame((frame) => frame.includes("You've used today's free messages."))
   const frame = typing.captureCharFrame()
   expect(frame).toContain("Draft in progress")
   expect(frame.split("Refactor the parser").length).toBe(2)
@@ -2727,20 +2721,24 @@ test("Go usage limit restores the prompt and explains the limit with its reset t
   })
   await setup.waitForFrame(
     (frame) =>
-      frame.includes("OpenCode Go 5 hour usage limit reached") &&
-      frame.includes("Resets ") &&
+      frame.includes("OpenCode Go 5-hour limit reached") &&
+      frame.includes("An owner or admin can turn on Use balance.") &&
       frame.split("Refactor the parser").length === 3,
   )
   const frame = setup.captureCharFrame()
-  expect(frame).toContain("Switch to a free model with")
-  expect(frame).toContain("https://opencode.ai/console/wrk_go_limit/go")
+  expect(frame).toContain("Resets ")
+  // The notice wraps at this width, so only its start stays on one line.
+  expect(frame).toContain("Switch to a free model")
+  expect(frame).toContain("ctrl+x m to continue")
   expect(frame).not.toContain("Error:")
   expect(frame).not.toContain("Free limit reached")
+  // Console offered no step to this member, so the notice names who can take it instead of linking one.
+  expect(frame).not.toContain("https://")
 })
 
 async function goNoticeFrame(
   error: { type: string; message: string; status: number; body: unknown; retryAfterMs?: number },
-  options: { goNotices: boolean; until: string; providerID?: string },
+  options: { until: string; providerID?: string },
 ) {
   await using state = await tmpdir()
   const session = {
@@ -2761,7 +2759,7 @@ async function goNoticeFrame(
       if (url.pathname === "/api/experimental/flag")
         return json({
           location: { directory, project: { id: "proj_test", directory, canonical: directory } },
-          data: options.goNotices ? { go_notices: true } : {},
+          data: {},
         })
       if (url.pathname === "/api/provider")
         return json({
@@ -2846,7 +2844,7 @@ test("a Go usage limit on Go links Use balance and Go Plus from the gateway's me
         },
       },
     },
-    { goNotices: true, until: "Upgrade to Go Plus:" },
+    { until: "Upgrade to Go Plus:" },
   )
   expect(frame).toContain("OpenCode Go 5-hour limit reached")
   expect(frame).toContain("Resets ")
@@ -2874,7 +2872,7 @@ test.each(["go", "go-teams"])(
           metadata: { workspace: "wrk_go", limitName: "monthly", product },
         },
       },
-      { goNotices: true, until: "An owner or admin can turn on Use balance." },
+      { until: "An owner or admin can turn on Use balance." },
     )
     expect(frame).toContain(`OpenCode ${product === "go-teams" ? "Go Teams" : "Go"} monthly limit reached`)
     expect(frame).not.toContain("https://")
@@ -2892,7 +2890,7 @@ test("an empty balance behind Use balance links Add balance", async () => {
   const billing = "https://opencode.ai/console/wrk_go/billing?credits=1"
   const frame = await goNoticeFrame(
     goEmptyBalance({ workspace: "wrk_go", source: "go_balance", action: { kind: "add_balance", url: billing } }),
-    { goNotices: true, until: "Add balance:" },
+    { until: "Add balance:" },
   )
   expect(frame).toContain("OpenCode Go limit used up")
   expect(frame).toContain("Your balance has run out.")
@@ -2907,7 +2905,7 @@ test("another provider's 402 never reads as Go's empty balance", async () => {
       source: "go_balance",
       action: { kind: "add_balance", url: "https://opencode.ai/console/wrk_go/billing?credits=1" },
     }),
-    { goNotices: true, until: "Error:", providerID: "acme" },
+    { until: "Error:", providerID: "acme" },
   )
   expect(frame).not.toContain("OpenCode Go limit used up")
   expect(frame).not.toContain("Add balance:")
@@ -2915,14 +2913,13 @@ test("another provider's 402 never reads as Go's empty balance", async () => {
 
 test("a member at an empty balance hears an owner or admin can add balance", async () => {
   const frame = await goNoticeFrame(goEmptyBalance({ workspace: "wrk_go", source: "go_balance" }), {
-    goNotices: true,
     until: "An owner or admin can add balance.",
   })
   expect(frame).not.toContain("https://")
 })
 
 test("an ended Go subscription offers to renew instead of an error", async () => {
-  const frame = await goNoticeFrame(goEnded, { goNotices: true, until: "Renew Go:" })
+  const frame = await goNoticeFrame(goEnded, { until: "Renew Go:" })
   expect(frame).toContain("OpenCode Go has ended")
   expect(frame).toContain("Your sessions and settings are unchanged.")
   expect(frame).toContain(`${goPage}?comeback=1`)
@@ -2938,9 +2935,35 @@ test("an ended Go Teams subscription names Go Teams for its owner", async () => 
         metadata: { workspace: "wrk_go", reason: "ended", product: "go-teams", action: { kind: "renew", url: goPage } },
       },
     },
-    { goNotices: true, until: "Renew Go Teams:" },
+    { until: "Renew Go Teams:" },
   )
   expect(frame).toContain("OpenCode Go Teams has ended")
+})
+
+test("an ended Go Plus subscription names Go Plus", async () => {
+  const frame = await goNoticeFrame(
+    {
+      ...goEnded,
+      body: {
+        error: goEnded.body.error,
+        metadata: { workspace: "wrk_go", reason: "ended", product: "go-plus", action: { kind: "renew", url: goPage } },
+      },
+    },
+    { until: "Renew Go Plus:" },
+  )
+  expect(frame).toContain("OpenCode Go Plus has ended")
+})
+
+test("an ended Go subscription without a step, as a Go Teams member or service key gets, stays an error", async () => {
+  const frame = await goNoticeFrame(
+    {
+      ...goEnded,
+      body: { error: goEnded.body.error, metadata: { workspace: "wrk_go", reason: "ended", product: "go-teams" } },
+    },
+    { until: "Error:" },
+  )
+  expect(frame).toContain("Error: An active OpenCode Go subscription")
+  expect(frame).not.toContain("Renew Go")
 })
 
 test("a paused Go subscription says the day it resumes", async () => {
@@ -2957,15 +2980,10 @@ test("a paused Go subscription says the day it resumes", async () => {
         },
       },
     },
-    { goNotices: true, until: "Resume Go:" },
+    { until: "Resume Go:" },
   )
   expect(frame).toContain("OpenCode Go is paused until Jan 10")
   expect(frame).toContain("It resumes on its own then.")
-})
-
-test("without go_notices a Go refusal keeps its error line", async () => {
-  const frame = await goNoticeFrame(goEnded, { goNotices: false, until: "Error: An active OpenCode Go subscription" })
-  expect(frame).not.toContain("Renew Go")
 })
 
 test("free usage limit modal manages animation FPS and adapts to 44x24 and 60x12 terminals", async () => {
