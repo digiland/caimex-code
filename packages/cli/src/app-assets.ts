@@ -9,7 +9,8 @@ export type AssetMap = Readonly<Record<string, string | Uint8Array>>
 /** Each asset's brotli-compressed bytes, when the build embedded them. */
 export type BrotliMap = Readonly<Record<string, Uint8Array>>
 
-const DEFAULT_WEB_DIR = path.resolve(import.meta.dirname, "../../desktop/target/web")
+// Caimex: our packages/app build, not upstream's Rune Web.
+const DEFAULT_WEB_DIR = path.resolve(import.meta.dirname, "../../app/dist")
 
 export const load = Effect.fn("cli.app-assets.load")(function* () {
   const embedded = yield* Effect.tryPromise(() => import("virtual:opencode-app-assets")).pipe(

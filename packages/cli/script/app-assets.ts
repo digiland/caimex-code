@@ -1,3 +1,4 @@
+import { $ } from "bun"
 import { existsSync } from "node:fs"
 import path from "node:path"
 import { promisify } from "node:util"
@@ -5,29 +6,25 @@ import { brotliCompress, constants } from "node:zlib"
 import { AppArchive } from "../src/app-archive"
 import { collectFiles } from "./files"
 
-const DEFAULT_WEB_DIR = path.resolve(import.meta.dirname, "../../desktop/target/web")
-const REQUIRED_WEB_ASSETS = ["index.html", "boot.js", "app.js", "app_bg.wasm"] as const
-
-export async function buildAppArchive(channel: string, _version: string, options?: { skipBuild?: boolean }) {
+// Caimex: the web UI is our packages/app (the renderer Caimex Desktop shares), not upstream's Rune Web, which this fork
+// doesn't carry. OPENCODE_WEB_DIR still points the build at another prebuilt bundle.
+export async function buildAppArchive(channel: string, version: string, options?: { skipBuild?: boolean }) {
   if (options?.skipBuild) return AppArchive.encode([])
   const explicit = process.env.OPENCODE_WEB_DIR?.trim()
-  const root = explicit ? path.resolve(explicit) : DEFAULT_WEB_DIR
-  if (!existsSync(root)) {
-    throw new Error(
-      `Rune Web bundle not found at ${root}. Build packages/desktop/apps/web (cd packages/desktop && pwsh scripts/web.ps1 -NoServe), set OPENCODE_WEB_DIR, or pass --skip-web-ui for a headless build.`,
-    )
-  }
-  const missing = REQUIRED_WEB_ASSETS.filter((asset) => !existsSync(path.join(root, asset)))
-  if (missing.length > 0) {
-    throw new Error(
-      `Rune Web bundle at ${root} is incomplete (missing ${missing.join(", ")}). Rebuild packages/desktop/apps/web or pass --skip-web-ui for a headless build.`,
-    )
-  }
+  const app = path.resolve(import.meta.dirname, "../../app")
+  if (!explicit)
+    await $`bun run build`.cwd(app).env({
+      ...process.env,
+      OPENCODE_CHANNEL: channel,
+      VITE_OPENCODE_SERVER_MODE: "origin",
+      VITE_OPENCODE_VERSION: version,
+    })
+  const root = explicit ? path.resolve(explicit) : path.join(app, "dist")
+  if (!existsSync(path.join(root, "index.html"))) throw new Error(`Web UI build not found at ${root}`)
   return AppArchive.encode(
     await Promise.all(
       (await collectFiles(root))
         .map((key) => key.replaceAll(path.sep, "/"))
-        // Rune's web build writes `.br` sidecars alongside assets; skip them so we never double-compress.
         .filter((key) => !key.endsWith(".br") && !key.endsWith(".map") && key !== "SHA256SUMS")
         .toSorted()
         .map(async (key) => {
@@ -39,8 +36,6 @@ export async function buildAppArchive(channel: string, _version: string, options
   )
 }
 
-// Production releases (channel === "latest") use brotli quality 11 for the smallest transfer size.
-// Non-production channels (dev, beta, pr) use quality 6, cutting compression time from ~1-2 min to a few seconds.
 function compress(body: Buffer, channel: string) {
   return promisify(brotliCompress)(body, {
     params: {

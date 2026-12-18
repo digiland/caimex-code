@@ -32,17 +32,17 @@ describe("app archive", () => {
     expect(AppArchive.decode(AppArchive.encode([]))).toEqual({})
   })
 
-  test("buildAppArchive requires Rune Web bundle unless skipBuild is set, and skips .br/.map sidecars", async () => {
+  // Caimex: the build packs our packages/app; OPENCODE_WEB_DIR only has to hold an index.html.
+  test("buildAppArchive requires a web build unless skipBuild is set, and skips .br/.map sidecars", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "opencode-rune-web-"))
     const previous = process.env.OPENCODE_WEB_DIR
     try {
       process.env.OPENCODE_WEB_DIR = path.join(dir, "missing")
       expect(AppArchive.decode(await buildAppArchive("beta", "0.0.0-test", { skipBuild: true }))).toEqual({})
-      await expect(buildAppArchive("beta", "0.0.0-test")).rejects.toThrow("Rune Web bundle not found")
+      await expect(buildAppArchive("beta", "0.0.0-test")).rejects.toThrow("Web UI build not found")
 
       process.env.OPENCODE_WEB_DIR = dir
       await writeFile(path.join(dir, "index.html"), "<html>rune</html>")
-      await expect(buildAppArchive("beta", "0.0.0-test")).rejects.toThrow("incomplete")
 
       await mkdir(path.join(dir, "fonts"), { recursive: true })
       await writeFile(path.join(dir, "boot.js"), "console.log('boot')")
