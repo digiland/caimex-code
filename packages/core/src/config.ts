@@ -658,14 +658,10 @@ function applyPatch(text: string, patch: Patch) {
     patch.experimental?.mcp_apps === undefined
       ? withAgents
       : editConfigJson(withAgents, ["experimental", "mcp_apps"], patch.experimental.mcp_apps ?? undefined)
-  const withEnvSecrets =
-    patch.experimental?.env_secrets === undefined
-      ? withMcpApps
-      : editConfigJson(withMcpApps, ["experimental", "env_secrets"], patch.experimental.env_secrets ?? undefined)
   // Caimex: /opencode-free turns OpenCode Zen's free models on (true) or off (null).
-  if (patch.experimental?.opencode_free_models === undefined) return withEnvSecrets
+  if (patch.experimental?.opencode_free_models === undefined) return withMcpApps
   return editConfigJson(
-    withEnvSecrets,
+    withMcpApps,
     ["experimental", "opencode_free_models"],
     patch.experimental.opencode_free_models ?? undefined,
   )

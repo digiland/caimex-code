@@ -134,7 +134,6 @@ export const Patch = Schema.Struct({
   agents: Schema.Record(Schema.NonEmptyString, AgentPatch).pipe(optional),
   experimental: Schema.Struct({
     mcp_apps: Schema.NullOr(Schema.Boolean).pipe(optional),
-    env_secrets: Schema.NullOr(Schema.Boolean).pipe(optional),
     // Caimex: written by /opencode-free; null removes it.
     opencode_free_models: Schema.NullOr(Schema.Boolean).pipe(optional),
   }).pipe(optional),
